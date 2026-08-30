@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+venv/
+.idea/
+.vscode/
+.gemini/
+backup/
+.pytest_cache/

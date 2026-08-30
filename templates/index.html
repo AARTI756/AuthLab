@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Auth Testing Tool</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+
+<!-- ═══════════ HEADER ═══════════ -->
+<header class="site-header">
+  <div class="header-inner">
+    <div class="logo">
+      <span class="logo-icon">⬡</span>
+      <span class="logo-text">AUTH<span class="accent">LAB</span></span>
+    </div>
+    <nav class="tab-nav">
+      <button class="tab-btn active" data-tab="password">🔐 Password</button>
+      <button class="tab-btn"        data-tab="attack">⚔️ Attack Sim</button>
+      <button class="tab-btn"        data-tab="mfa">🛡️ MFA</button>
+      <button class="tab-btn"        data-tab="compliance">📋 Compliance</button>
+      <button class="tab-btn"        data-tab="education">📚 Learn</button>
+      <button class="tab-btn"        data-tab="dashboard">📊 Dashboard</button>
+    </nav>
+  </div>
+</header>
+
+<!-- ═══════════ MAIN CONTENT ═══════════ -->
+<main class="main-wrap">
+
+  <!-- ────────── TOAST NOTIFICATION ────────── -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 1 — PASSWORD SECURITY MODULE
+  ══════════════════════════════════════════ -->
+  <section class="tab-panel active" id="tab-password">
+    <div class="panel-header">
+      <h1>Password Security Analyser</h1>
+      <p>Enter any password to get an instant strength analysis and improvement suggestions.</p>
+    </div>
+
+    <div class="card-grid two-col">
+      <!-- Input Card -->
+      <div class="card">
+        <h2 class="card-title">🔑 Enter Password</h2>
+        <form class="input-group" aria-label="Password strength analyser">
+          <div class="pw-wrapper">
+            <label for="pw-input" class="visually-hidden">Password to analyse</label>
+            <input type="password" id="pw-input" placeholder="Type a password…" autocomplete="new-password" />
+            <button class="eye-btn" id="pw-toggle" title="Show/hide password" type="button" aria-label="Show or hide password">👁</button>
+          </div>
+          <button class="btn-primary" id="pw-analyse-btn" type="submit">Analyse</button>
+        </form>
+        <!-- Live strength bar (updates on keyup) -->
+        <div class="strength-bar-wrap">
+          <div class="strength-bar" id="strength-bar"></div>
+        </div>
+        <div class="strength-label" id="strength-label">—</div>
+
+        <!-- Demo passwords -->
+        <div class="demo-chips">
+          <span class="chip-label">Try:</span>
+          <button class="chip" data-pw="abc">abc</button>
+          <button class="chip" data-pw="password">password</button>
+          <button class="chip" data-pw="Hello@2024!">Hello@2024!</button>
+          <button class="chip" data-pw="T#9mK!vLp2@qR">T#9mK!vLp2@qR</button>
+        </div>
+      </div>
+
+      <!-- Results Card -->
+      <div class="card" id="pw-results" style="display:none">
+        <h2 class="card-title">📋 Analysis Results</h2>
+        <div class="result-badge-wrap">
+          <span class="result-badge" id="result-strength">—</span>
+          <span class="result-score" id="result-score">0 / 100</span>
+        </div>
+
+        <div class="checklist" id="checklist"></div>
+
+        <div class="suggestions-box" id="suggestions-box">
+          <h3>💡 Suggestions</h3>
+          <ul id="suggestions-list"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════
+       TAB 2 — AUTHENTICATION TESTING MODULE
+  ══════════════════════════════════════════ -->
+  <section class="tab-panel" id="tab-attack">
+    <div class="panel-header">
+      <h1>Authentication Attack Simulator</h1>
+      <p>Simulate brute-force and dictionary attacks on demo accounts to understand vulnerabilities.</p>
+    </div>
+
+    <div class="card-grid two-col">
+      <!-- Brute-Force Card -->
+      <div class="card">
+        <h2 class="card-title">💣 Brute-Force Attack</h2>
+        <p class="card-desc">Randomly generates passwords and tests them against a target account.</p>
+        <div class="form-row">
+          <label for="bf-user">Target Account</label>
+          <select id="bf-user">
+            <option value="bob">bob (weak password)</option>
+            <option value="charlie">charlie (common password)</option>
+            <option value="alice">alice (strong password)</option>
+            <option value="dave">dave (strong password)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="bf-attempts">Max Attempts (1–20)</label>
+          <input type="number" id="bf-attempts" value="10" min="1" max="20" />
+        </div>
+        <button class="btn-danger" id="bf-run-btn">▶ Run Brute-Force</button>
+        <button class="btn-ghost"  id="reset-accounts-btn">🔓 Reset All Accounts</button>
+
+        <div class="attack-log" id="bf-log"></div>
+        <div class="verdict-box" id="bf-verdict"></div>
+      </div>
+
+      <!-- Dictionary Attack Card -->
+      <div class="card">
+        <h2 class="card-title">📖 Dictionary Attack</h2>
+        <p class="card-desc">Uses a list of common passwords to find a match for the target account.</p>
+        <div class="form-row">
+          <label for="da-user">Target Account</label>
+          <select id="da-user">
+            <option value="charlie">charlie (common password)</option>
+            <option value="bob">bob (weak password)</option>
+            <option value="alice">alice (strong password)</option>
+            <option value="dave">dave (strong password)</option>
+          </select>
+        </div>
+        <button class="btn-danger" id="da-run-btn">▶ Run Dictionary Attack</button>
+
+        <div class="attack-log" id="da-log"></div>
+        <div class="verdict-box" id="da-verdict"></div>
+      </div>
+    </div>
+
+    <!-- Attack progress visual -->
+    <div class="card mt-md" id="attack-visual-card" style="display:none">
+      <h2 class="card-title">📈 Attack Progress Visualisation</h2>
+      <canvas id="attack-chart" height="120"></canvas>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════
+       TAB 3 — MULTI-FACTOR AUTHENTICATION
+  ══════════════════════════════════════════ -->
+  <section class="tab-panel" id="tab-mfa">
+    <div class="panel-header">
+      <h1>Multi-Factor Authentication Demo</h1>
+      <p>Experience a simulated MFA login flow: verify password → receive OTP → confirm identity.</p>
+    </div>
+
+    <div class="mfa-flow">
+      <!-- Step indicators -->
+      <div class="steps-bar">
+        <div class="step active" id="step1-indicator">
+          <span class="step-num">1</span>
+          <span class="step-label">Password</span>
+        </div>
+        <div class="step-line"></div>
+        <div class="step" id="step2-indicator">
+          <span class="step-num">2</span>
+          <span class="step-label">OTP Sent</span>
+        </div>
+        <div class="step-line"></div>
+        <div class="step" id="step3-indicator">
+          <span class="step-num">3</span>
+          <span class="step-label">Verified</span>
+        </div>
+      </div>
+
+      <!-- Step 1: Password -->
+      <div class="mfa-step-panel" id="mfa-step1">
+        <form class="card mfa-card">
+          <h2 class="card-title">Step 1 — Enter Credentials</h2>
+          <div class="form-row">
+            <label for="mfa-user">Username</label>
+            <select id="mfa-user">
+              <option value="alice">alice</option>
+              <option value="bob">bob</option>
+              <option value="dave">dave</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="mfa-password">Password</label>
+            <input type="password" id="mfa-password" placeholder="Enter account password" autocomplete="current-password" />
+          </div>
+          <div class="hint-box">
+            💡 Hint — alice: <code>Alice@2024!</code> &nbsp;|&nbsp; bob: <code>password</code> &nbsp;|&nbsp; dave: <code>Dave$ecure99</code>
+          </div>
+          <button class="btn-primary" id="mfa-pw-btn" type="submit">Verify Password →</button>
+          <div class="mfa-msg" id="mfa-pw-msg"></div>
+        </form>
+      </div>
+
+      <!-- Step 2: OTP -->
+      <div class="mfa-step-panel hidden" id="mfa-step2">
+        <div class="card mfa-card">
+          <h2 class="card-title">Step 2 — Enter OTP</h2>
+          <div class="otp-sent-banner">
+            <span>📨</span>
+            <div>
+              <strong>OTP Sent!</strong>
+              <p>A 6-digit code has been sent to your configured email address.</p>
+              <small>(Please check your inbox or spam folder for the code)</small>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="otp-input">Enter OTP</label>
+            <input type="text" id="otp-input" placeholder="6-digit code" maxlength="6" class="otp-field" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" />
+          </div>
+          <div class="otp-timer" id="otp-timer">⏱ OTP expires in <span id="timer-count">120</span>s</div>
+          <button class="btn-primary" id="mfa-otp-btn">Verify OTP →</button>
+          <div class="mfa-msg" id="mfa-otp-msg"></div>
+        </div>
+      </div>
+
+      <!-- Step 3: Success -->
+      <div class="mfa-step-panel hidden" id="mfa-step3">
+        <div class="card mfa-card success-card">
+          <div class="success-icon">✅</div>
+          <h2>Authentication Successful!</h2>
+          <p id="mfa-success-msg">Welcome!</p>
+          <div class="mfa-info-box">
+            <h3>Why MFA Matters</h3>
+            <ul>
+              <li>Even if a password is stolen, the attacker still needs the second factor.</li>
+              <li>MFA blocks 99.9% of automated account attacks (Microsoft Research).</li>
+              <li>Common MFA types: TOTP apps, SMS, email, hardware keys.</li>
+              <li>Time-limited OTPs prevent replay attacks.</li>
+            </ul>
+          </div>
+          <button class="btn-ghost" id="mfa-restart-btn">↩ Try Again</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════
+       TAB 4 — EDUCATIONAL UI
+  ══════════════════════════════════════════ -->
+  <section class="tab-panel" id="tab-education">
+    <div class="panel-header">
+      <h1>Authentication Methods — Learn</h1>
+      <p>Understand different authentication strategies, their strengths, and when to use them.</p>
+    </div>
+
+    <div class="card-grid two-col">
+
+      <div class="card edu-card" data-type="password">
+        <div class="edu-icon">🔑</div>
+        <h2>Password-Based Authentication</h2>
+        <p>The most common method. A user proves identity by providing a secret string.</p>
+        <div class="edu-details">
+          <div class="pro-con">
+            <div class="pro">✅ Simple to implement<br>✅ Universal support</div>
+            <div class="con">❌ Vulnerable to brute-force<br>❌ Phishing and reuse risks</div>
+          </div>
+          <div class="example-box">
+            <strong>Example:</strong> Gmail, Facebook login forms
+          </div>
+          <div class="tip-box">🛡️ <strong>Best Practice:</strong> Use a password manager, never reuse passwords, enforce minimum complexity rules.</div>
+        </div>
+      </div>
+
+      <div class="card edu-card" data-type="token">
+        <div class="edu-icon">🎟️</div>
+        <h2>Token-Based Authentication</h2>
+        <p>After login, the server issues a signed token (e.g., JWT). The client sends this token with each request.</p>
+        <div class="edu-details">
+          <div class="pro-con">
+            <div class="pro">✅ Stateless & scalable<br>✅ Works across domains</div>
+            <div class="con">❌ Token theft = account takeover<br>❌ Revocation is complex</div>
+          </div>
+          <div class="example-box">
+            <strong>Example:</strong> REST APIs, single-page applications
+          </div>
+          <div class="tip-box">🛡️ <strong>Best Practice:</strong> Use short expiry times, store tokens in httpOnly cookies, rotate refresh tokens.</div>
+        </div>
+      </div>
+
+      <div class="card edu-card" data-type="biometric">
+        <div class="edu-icon">👁️</div>
+        <h2>Biometric Authentication</h2>
+        <p>Uses unique physical characteristics — fingerprints, face, iris scan — to verify identity.</p>
+        <div class="edu-details">
+          <div class="pro-con">
+            <div class="pro">✅ Extremely convenient<br>✅ Hard to steal or forget</div>
+            <div class="con">❌ Cannot be changed if compromised<br>❌ Privacy concerns</div>
+          </div>
+          <div class="example-box">
+            <strong>Example:</strong> iPhone Face ID, Windows Hello, bank apps
+          </div>
+          <div class="tip-box">🛡️ <strong>Best Practice:</strong> Use as a second factor, not the sole factor. Store biometric data on-device only.</div>
+        </div>
+      </div>
+
+      <div class="card edu-card" data-type="mfa">
+        <div class="edu-icon">🛡️</div>
+        <h2>Multi-Factor Authentication (MFA)</h2>
+        <p>Combines two or more factors: <em>something you know</em>, <em>something you have</em>, <em>something you are</em>.</p>
+        <div class="edu-details">
+          <div class="pro-con">
+            <div class="pro">✅ Drastically reduces risk<br>✅ Protects even if password leaks</div>
+            <div class="con">❌ Adds friction for users<br>❌ SMS-based MFA can be SIM-swapped</div>
+          </div>
+          <div class="example-box">
+            <strong>Example:</strong> Bank OTP SMS, Google Authenticator, YubiKey
+          </div>
+          <div class="tip-box">🛡️ <strong>Best Practice:</strong> Prefer TOTP apps (Authenticator) or hardware keys over SMS-based MFA.</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Attack types table -->
+    <div class="card mt-md">
+      <h2 class="card-title">⚠️ Common Attack Types & Defences</h2>
+      <table class="edu-table">
+        <thead>
+          <tr><th>Attack</th><th>Description</th><th>Defence</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="tag red">Brute Force</span></td>
+            <td>Tries every possible password combination.</td>
+            <td>Account lockout, CAPTCHA, rate limiting</td>
+          </tr>
+          <tr>
+            <td><span class="tag orange">Dictionary</span></td>
+            <td>Uses a list of common/known passwords.</td>
+            <td>Strong password policy, common-password blacklist</td>
+          </tr>
+          <tr>
+            <td><span class="tag yellow">Credential Stuffing</span></td>
+            <td>Reuses leaked username/password pairs from other breaches.</td>
+            <td>MFA, breach monitoring (HaveIBeenPwned)</td>
+          </tr>
+          <tr>
+            <td><span class="tag red">Phishing</span></td>
+            <td>Tricks users into entering credentials on a fake site.</td>
+            <td>Security keys (FIDO2), user training</td>
+          </tr>
+          <tr>
+            <td><span class="tag orange">OTP Bypass</span></td>
+            <td>Intercepts or social-engineers a victim's OTP.</td>
+            <td>Hardware keys, short OTP windows, anomaly detection</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- PCI DSS v3.2.1 Knowledge Check Quiz -->
+    <div class="card mt-md" id="pci-quiz-section">
+      <h2 class="card-title">📚 PCI DSS v3.2.1 Security Knowledge Check</h2>
+      <p class="card-desc">Select an answer for each of the 12 questions, then click Submit Quiz to see your score and explanations.</p>
+      <p style="color:var(--yellow); font-size:0.82rem; margin-bottom:1rem;">⚠️ Educational Knowledge Check — Not Official Compliance Certification.</p>
+
+      <!-- Quiz Questions -->
+      <div id="pci-quiz-container">
+        <p style="color:var(--text-muted); font-size:0.88rem;">Loading quiz questions…</p>
+      </div>
+
+      <!-- Submit Controls -->
+      <div id="pci-quiz-controls" style="display:none; margin-top:1.25rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <span id="pci-quiz-progress" style="font-size:0.85rem; color:var(--text-muted);"></span>
+          <button class="btn-primary" id="pci-quiz-submit-btn">Submit Quiz</button>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div id="pci-quiz-results" style="display:none; margin-top:1.5rem;">
+        <div id="pci-quiz-score-card" style="padding:1rem; border-radius:8px; margin-bottom:1rem;"></div>
+        <div id="pci-quiz-detail"></div>
+      </div>
+    </div>
+
+    <!-- Quick Reference — collapsible -->
+    <details class="card mt-md" style="padding:1rem 1.25rem;">
+      <summary style="cursor:pointer; font-size:0.95rem; font-weight:600; color:var(--text-primary); list-style:none; display:flex; align-items:center; gap:0.5rem;">
+        <span>▶</span> 📖 View PCI DSS v3.2.1 Quick Reference Answers
+      </summary>
+      <p style="font-size:0.82rem; color:var(--text-muted); margin:0.5rem 0 0.75rem;">Expand to review the correct answers after completing the quiz.</p>
+      <div class="log-table-wrap" style="margin-top:0.75rem;">
+        <table class="edu-table">
+          <thead>
+            <tr><th>#</th><th>Security Topic</th><th>Required Frequency</th><th>Reference</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>Firewall configuration rule review</td><td>Every six months</td><td>Req 1.1.7</td></tr>
+            <tr><td>2</td><td>Purge unnecessarily stored cardholder data</td><td>Quarterly (every three months)</td><td>Req 3.1</td></tr>
+            <tr><td>3</td><td>Install critical security patches</td><td>Within one month (30 days)</td><td>Req 6.3.3</td></tr>
+            <tr><td>4</td><td>Internal &amp; external vulnerability scans</td><td>Quarterly + after significant changes</td><td>Req 11.2</td></tr>
+            <tr><td>5</td><td>Visitor log retention</td><td>At least three months</td><td>Req 9.4.4</td></tr>
+            <tr><td>6</td><td>Critical log reviews</td><td>Daily</td><td>Req 10.6.1</td></tr>
+            <tr><td>7</td><td>Audit trail history retention</td><td>At least one year (12 months)</td><td>Req 10.7</td></tr>
+            <tr><td>8</td><td>CVSS base score threshold (ASV external scans)</td><td>Must not be ≥ 4.0</td><td>Req 11.2.2</td></tr>
+            <tr><td>9</td><td>Segmentation pen test (service providers)</td><td>Every six months + after changes</td><td>Req 11.3.4</td></tr>
+            <tr><td>10</td><td>Security policy review</td><td>Annually</td><td>Req 12.1.1</td></tr>
+            <tr><td>11</td><td>Risk assessment process</td><td>Annually + upon significant changes</td><td>Req 12.2</td></tr>
+            <tr><td>12</td><td>Personnel procedure compliance review</td><td>Quarterly</td><td>Req 12.11</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+
+
+
+
+  <!-- ══════════════════════════════════════════
+       TAB — COMPLIANCE MODULE (EDUCATIONAL)
+  ══════════════════════════════════════════ -->
+  <section class="tab-panel" id="tab-compliance">
+    <div class="panel-header">
+      <h1>📋 Compliance & Policy Assessment</h1>
+      <p style="color: var(--yellow);">⚠️ <strong>Academic Demonstration:</strong> This engine evaluates alignment with general baselines and guidelines. It is for educational gap analysis only and does not represent official legal compliance or certification.</p>
+    </div>
+
+    <div class="sub-tab-nav">
+      <button class="sub-tab-btn active" id="btn-sub-comparison">🔎 Framework Comparison</button>
+      <button class="sub-tab-btn" id="btn-sub-ad">🖥️ AD Policy</button>
+      <button class="sub-tab-btn" id="btn-sub-aws">☁️ AWS IAM Policy</button>
+      <a class="btn-ghost sm" href="/api/compliance/export" download id="btn-export-compliance" style="margin-left: auto; align-self: center; text-decoration: none;">⬇ Export Report</a>
+    </div>
+
+
+    <!-- SUB-TAB 1: Framework Comparison -->
+    <div class="compliance-sub-panel" id="sub-panel-comparison">
+      <div class="card mt-md">
+        <h2 class="card-title">📊 Password Policy Framework Comparison</h2>
+        <p class="card-desc">Comparative analysis of NIST SP 800-63B, PCI DSS v4.0, and CIS Controls v8 password policy guidelines.</p>
+        
+        <div class="log-table-wrap">
+          <table class="edu-table" id="framework-comparison-table">
+            <thead>
+              <tr>
+                <th>Policy Row</th>
+                <th>NIST SP 800-63B</th>
+                <th>PCI DSS v4.0</th>
+                <th>CIS Controls v8</th>
+              </tr>
+            </thead>
+            <tbody id="framework-comparison-body">
+              <tr><td colspan="4" class="empty-row">Loading comparison matrix...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-grid two-col mt-md">
+        <!-- Simulator form -->
+        <div class="card">
+          <h2 class="card-title">🛠️ Simulator: Compare Your Policy</h2>
+          <p class="card-desc">Enter your organization's settings to evaluate policy gaps.</p>
+          
+          <form id="matrix-simulator-form">
+            <div class="form-row">
+              <label for="sim-min-length">Minimum Password Length:</label>
+              <input type="number" id="sim-min-length" value="8" min="1" max="64" style="width: 80px; padding: 0.35rem;" />
+            </div>
+            
+            <div class="form-row">
+              <label for="sim-history">Password History Count:</label>
+              <input type="number" id="sim-history" value="0" min="0" max="50" style="width: 80px; padding: 0.35rem;" />
+            </div>
+
+            <div class="form-row">
+              <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;" for="sim-complexity">
+                <input type="checkbox" id="sim-complexity" /> Require Complexity (uppercase, lowercase, numbers, symbols)
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label for="sim-expiration">Password Expiration (days, 0 to disable):</label>
+              <input type="number" id="sim-expiration" value="0" min="0" max="365" style="width: 80px; padding: 0.35rem;" />
+            </div>
+
+            <div class="form-row">
+              <label for="sim-min-age">Minimum Password Age (days, 0 to disable):</label>
+              <input type="number" id="sim-min-age" value="0" min="0" max="30" style="width: 80px; padding: 0.35rem;" />
+            </div>
+
+            <div class="form-row">
+              <label for="sim-timeout">Session Idle Timeout (minutes, 0 to disable):</label>
+              <input type="number" id="sim-timeout" value="15" min="0" max="120" style="width: 80px; padding: 0.35rem;" />
+            </div>
+
+            <div class="form-row">
+              <label for="sim-inactive">Disable Inactive Accounts (days, 0 to disable):</label>
+              <input type="number" id="sim-inactive" value="90" min="0" max="365" style="width: 80px; padding: 0.35rem;" />
+            </div>
+
+            <div class="form-row">
+              <label for="sim-lockout">Lockout Threshold (attempts, 0 to disable):</label>
+              <input type="number" id="sim-lockout" value="5" min="0" max="20" style="width: 80px; padding: 0.35rem;" />
+            </div>
+
+            <button class="btn-primary" id="sim-assess-btn" style="width: 100%; margin-top: 1rem;">Compare Current Policy</button>
+          </form>
+        </div>
+
+        <!-- Simulator Results Matrix -->
+        <div class="card" id="sim-results-card" style="display:none">
+          <h2 class="card-title">📊 Policy Gap Analysis Matrix</h2>
+          <div class="log-table-wrap">
+            <table class="edu-table">
+              <thead>
+                <tr>
+                  <th>Policy Row</th>
+                  <th>NIST Alignment</th>
+                  <th>PCI Alignment</th>
+                  <th>CIS Alignment</th>
+                </tr>
+              </thead>
+              <tbody id="sim-results-body">
+                <!-- Filled via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUB-TAB 2: Active Directory Policy Assessment -->
+    <div class="compliance-sub-panel hidden" id="sub-panel-ad">
+
+      <!-- Section A — Current AD Policy Form -->
+      <div class="card mt-md">
+        <h2 class="card-title">🖥️ Current Active Directory Password Policy</h2>
+        <p class="card-desc">Enter the values currently configured in Windows Local Group Policy or Active Directory. Use <strong>0</strong> where the academic task specifies N/A.</p>
+
+        <form id="ad-policy-form">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+
+            <div class="form-row">
+              <label for="ad-history">Enforce Password History <span style="color:var(--text-muted); font-size:0.8rem;">(passwords remembered)</span></label>
+              <input type="number" id="ad-history" value="0" min="0" max="100" style="width: 90px; padding: 0.35rem;" />
+              <small style="color:var(--text-muted);">0 = disabled / N/A</small>
+            </div>
+
+            <div class="form-row">
+              <label for="ad-max-age">Maximum Password Age <span style="color:var(--text-muted); font-size:0.8rem;">(days)</span></label>
+              <input type="number" id="ad-max-age" value="0" min="0" max="999" style="width: 90px; padding: 0.35rem;" />
+              <small style="color:var(--text-muted);">0 = never expires / N/A</small>
+            </div>
+
+            <div class="form-row">
+              <label for="ad-min-age">Minimum Password Age <span style="color:var(--text-muted); font-size:0.8rem;">(days)</span></label>
+              <input type="number" id="ad-min-age" value="0" min="0" max="998" style="width: 90px; padding: 0.35rem;" />
+              <small style="color:var(--text-muted);">0 = no minimum / N/A</small>
+            </div>
+
+            <div class="form-row">
+              <label for="ad-min-length">Minimum Password Length <span style="color:var(--text-muted); font-size:0.8rem;">(characters)</span></label>
+              <input type="number" id="ad-min-length" value="8" min="0" max="128" style="width: 90px; padding: 0.35rem;" />
+            </div>
+
+            <div class="form-row">
+              <label for="ad-complexity">Password Must Meet Complexity Requirements</label>
+              <select id="ad-complexity" style="padding: 0.35rem; width: 120px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="ad-reversible">Store Passwords Using Reversible Encryption</label>
+              <select id="ad-reversible" style="padding: 0.35rem; width: 120px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+              <small style="color:var(--red); font-size:0.78rem;">⚠️ Must always be Disabled</small>
+            </div>
+          </div>
+
+          <button class="btn-primary" id="ad-assess-btn" style="width: 100%; margin-top: 1.25rem;">Assess Active Directory Policy</button>
+        </form>
+      </div>
+
+      <!-- Section B — Compliance Assessment Results -->
+      <div class="card mt-md" id="ad-results-card" style="display:none">
+        <h2 class="card-title">📊 AD Policy Compliance Assessment</h2>
+        <p style="color:var(--yellow); font-size:0.85rem; margin-bottom:0.75rem;" id="ad-disclaimer"></p>
+
+        <!-- Overall Summary Info Alert -->
+        <div id="ad-summary-alert" style="padding: 1rem; border-radius: 8px; border: 1px solid var(--border); background: var(--input-bg); margin-bottom: 1.25rem; display: none;"></div>
+
+        <!-- Framework score badges -->
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;" id="ad-score-row"></div>
+
+        <!-- Comparison matrix -->
+        <div class="log-table-wrap">
+          <table class="edu-table">
+            <thead>
+              <tr>
+                <th>Policy Setting</th>
+                <th>Current Value</th>
+                <th>NIST SP 800-63B</th>
+                <th>CIS Benchmark</th>
+                <th>PCI DSS v4.0</th>
+              </tr>
+            </thead>
+            <tbody id="ad-results-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Section C — Recommended Remediation -->
+      <div class="card mt-md" id="ad-remediation-card" style="display:none">
+        <h2 class="card-title">🛠️ Recommended Policy Configuration & Remediation</h2>
+
+        <div class="log-table-wrap" style="margin-bottom: 1.25rem;">
+          <table class="edu-table">
+            <thead>
+              <tr>
+                <th>Policy Setting</th>
+                <th>Current</th>
+                <th>Recommended</th>
+              </tr>
+            </thead>
+            <tbody id="ad-remediation-body"></tbody>
+          </table>
+        </div>
+
+        <h3 style="margin-bottom:0.75rem; font-size:1rem; color:var(--text-primary);">📋 Remediation Actions</h3>
+        <ul id="ad-recommendations-list" style="padding-left: 1.25rem; line-height: 1.8; font-size: 0.88rem;"></ul>
+      </div>
+    </div>
+
+
+    <!-- SUB-TAB: AWS IAM Policy Assessment -->
+    <div class="compliance-sub-panel hidden" id="sub-panel-aws">
+
+      <!-- Section A — Current AWS IAM Policy Form -->
+      <div class="card mt-md">
+        <h2 class="card-title">☁️ Current AWS IAM Password Policy</h2>
+        <p class="card-desc">Enter the values currently configured in AWS IAM Account Password Policy settings.</p>
+
+        <form id="aws-policy-form">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+
+            <div class="form-row">
+              <label for="aws-require-uppercase">Require Uppercase Characters</label>
+              <select id="aws-require-uppercase" style="padding: 0.35rem; width: 120px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="aws-require-lowercase">Require Lowercase Characters</label>
+              <select id="aws-require-lowercase" style="padding: 0.35rem; width: 120px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="aws-require-symbols">Require Symbols <span style="color:var(--text-muted); font-size:0.8rem;">(special characters)</span></label>
+              <select id="aws-require-symbols" style="padding: 0.35rem; width: 120px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="aws-require-numbers">Require Numbers</label>
+              <select id="aws-require-numbers" style="padding: 0.35rem; width: 120px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="aws-min-length">Minimum Password Length</label>
+              <input type="number" id="aws-min-length" value="8" min="6" max="128" style="width: 90px; padding: 0.35rem;" />
+              <small style="color:var(--text-muted);">AWS allows 6 to 128</small>
+            </div>
+
+            <div class="form-row">
+              <label for="aws-history">Password Reuse Prevention <span style="color:var(--text-muted); font-size:0.8rem;">(history remembered)</span></label>
+              <input type="number" id="aws-history" value="0" min="0" max="24" style="width: 90px; padding: 0.35rem;" />
+              <small style="color:var(--text-muted);">0 = disabled, max 24</small>
+            </div>
+
+            <div class="form-row">
+              <label for="aws-max-age">Maximum Password Age <span style="color:var(--text-muted); font-size:0.8rem;">(expiration days)</span></label>
+              <input type="number" id="aws-max-age" value="0" min="0" max="1095" style="width: 90px; padding: 0.35rem;" />
+              <small style="color:var(--text-muted);">0 = never expires, max 1095</small>
+            </div>
+
+          </div>
+
+          <button class="btn-primary" id="aws-assess-btn" style="width: 100%; margin-top: 1.25rem;">Assess AWS IAM Policy</button>
+        </form>
+      </div>
+
+      <!-- Section B — AWS IAM Compliance Assessment Results -->
+      <div class="card mt-md" id="aws-results-card" style="display:none">
+        <h2 class="card-title">📊 AWS IAM Policy Compliance Assessment</h2>
+        <p style="color:var(--yellow); font-size:0.85rem; margin-bottom:0.75rem;" id="aws-disclaimer"></p>
+
+        <!-- Overall Summary Alert -->
+        <div id="aws-summary-alert" style="padding: 1rem; border-radius: 8px; border: 1px solid var(--border); background: var(--input-bg); margin-bottom: 1.25rem;"></div>
+
+        <!-- Comparison results table -->
+        <div class="log-table-wrap">
+          <table class="edu-table">
+            <thead>
+              <tr>
+                <th>Policy Setting</th>
+                <th>Current Value</th>
+                <th>Recommended Baseline</th>
+                <th>Status</th>
+                <th>Remediation Recommendation</th>
+              </tr>
+            </thead>
+            <tbody id="aws-results-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+       TAB 5 — SECURITY DASHBOARD
+  ══════════════════════════════════════════ -->
+
+  <section class="tab-panel" id="tab-dashboard">
+    <div class="panel-header">
+      <h1>Security Dashboard</h1>
+      <p>Live overview of detected vulnerabilities and security events in this session.</p>
+    </div>
+
+    <div class="dash-top">
+      <div class="dash-stat-card" id="risk-card">
+        <div class="stat-icon">🚦</div>
+        <div class="stat-label">Risk Level</div>
+        <div class="stat-value" id="dash-risk">—</div>
+      </div>
+      <div class="dash-stat-card">
+        <div class="stat-icon">📋</div>
+        <div class="stat-label">Total Events</div>
+        <div class="stat-value" id="dash-total">0</div>
+      </div>
+      <div class="dash-stat-card">
+        <div class="stat-icon">🔴</div>
+        <div class="stat-label">High Risk Events</div>
+        <div class="stat-value" id="dash-high">0</div>
+      </div>
+      <div class="dash-stat-card">
+        <div class="stat-icon">🟠</div>
+        <div class="stat-label">Medium Risk Events</div>
+        <div class="stat-value" id="dash-medium">0</div>
+      </div>
+      <div class="dash-stat-card" id="compliance-card">
+        <div class="stat-icon">🎓</div>
+        <div class="stat-label">Compliance Alignment</div>
+        <div class="stat-value" id="dash-compliance-score">—</div>
+        <div class="stat-sublabel" id="dash-compliance-status" style="font-size: 0.75rem; margin-top: 5px; color: var(--text-secondary); text-transform: uppercase;">UNASSESSED</div>
+      </div>
+    </div>
+
+    <div class="card-grid two-col mt-md">
+      <!-- Vulnerabilities -->
+      <div class="card">
+        <h2 class="card-title">⚠️ Vulnerabilities Detected</h2>
+        <ul class="vuln-list" id="vuln-list">
+          <li class="empty-item">No vulnerabilities detected yet. Run attack simulations to see results.</li>
+        </ul>
+      </div>
+
+      <!-- Recommendations -->
+      <div class="card">
+        <h2 class="card-title">✅ Security Recommendations</h2>
+        <ul class="rec-list" id="rec-list"></ul>
+      </div>
+    </div>
+
+    <!-- Event log -->
+    <div class="card mt-md">
+      <div class="card-title-row">
+        <h2 class="card-title">🪵 Recent Security Log</h2>
+        <div class="dash-actions">
+          <button class="btn-ghost sm" id="refresh-dash-btn">🔄 Refresh</button>
+          <a class="btn-ghost sm" href="/api/export-report" download>⬇ Export Report</a>
+        </div>
+      </div>
+      <div class="log-table-wrap">
+        <table class="log-table" id="log-table">
+          <thead>
+            <tr><th>Time</th><th>Event</th><th>Detail</th><th>Risk</th></tr>
+          </thead>
+          <tbody id="log-body">
+            <tr><td colspan="4" class="empty-row">No events yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ═══════════ FOOTER ═══════════ -->
+<footer class="site-footer">
+  <span>AuthLab — Academic Project &nbsp;|&nbsp; Smart Authentication Testing Tool</span>
+</footer>
+
+<!-- Chart.js for attack visualisation -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="/static/js/main.js"></script>
+</body>
+</html>
