@@ -173,6 +173,41 @@ The AUTHLAB compliance and training modules directly map to the four required pr
 
 ---
 
+## Deploying AUTHLAB on Render
+
+### Service Configuration
+
+| Setting | Value |
+|---|---|
+| **Service Type** | Web Service |
+| **Runtime** | Python 3 |
+| **Build Command** | `pip install -r requirements.txt` |
+| **Start Command** | `gunicorn app:app` |
+
+### Required Environment Variables
+
+Set the following environment variables in the Render dashboard. **Never commit real values to the repository.**
+
+| Variable | Purpose | Example / Notes |
+|---|---|---|
+| `SECRET_KEY` | Flask session secret | Generate with: `python -c "import secrets; print(secrets.token_hex(24))"` |
+| `FLASK_ENV` | Environment mode | Set to `production` for Render |
+| `SMTP_HOST` | SMTP server | `smtp.gmail.com` |
+| `SMTP_PORT` | SMTP port | `587` |
+| `SMTP_USERNAME` | SMTP login email | Your Gmail address |
+| `SMTP_PASSWORD` | SMTP app password | [Gmail App Password](https://myaccount.google.com/apppasswords) — never your main password |
+| `SMTP_FROM` | Sender address | Same as `SMTP_USERNAME` if omitted |
+| `MFA_OTP_RECIPIENT` | OTP recipient email | Email address that receives the demo OTP |
+
+### Important Deployment Notes
+
+*   The `.env` file is for **local development only** and must **never be committed** to Git.
+*   The application uses **in-memory demonstration state** — demo accounts, security logs, rate-limit counters, and session data are not persisted across server restarts. This is intentional for an academic project.
+*   Gmail SMTP requires a [Google App Password](https://myaccount.google.com/apppasswords), not your regular Gmail password. Enable 2-Step Verification on your Google account first.
+*   The production server uses **Gunicorn** (not Flask's built-in development server). Local development still uses `python app.py`.
+
+---
+
 ## Academic Disclaimer
 
 This project is an academic and educational demonstration. It is not an official compliance assessment, security certification, or production security tool.

@@ -7,3 +7,4 @@ venv/
 .gemini/
 backup/
 .pytest_cache/
+task.md
