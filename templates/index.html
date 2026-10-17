@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Smart Auth Testing Tool</title>
+  <meta name="csrf-token" content="{{ csrf_token or '' }}" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css" />
@@ -16,12 +17,14 @@
     <div class="logo">
       <span class="logo-icon">⬡</span>
       <span class="logo-text">AUTH<span class="accent">LAB</span></span>
+      <span class="badge-tag">SEC-TOOL</span>
     </div>
     <nav class="tab-nav">
       <button class="tab-btn active" data-tab="password">🔐 Password</button>
       <button class="tab-btn"        data-tab="attack">⚔️ Attack Sim</button>
       <button class="tab-btn"        data-tab="mfa">🛡️ MFA</button>
       <button class="tab-btn"        data-tab="compliance">📋 Compliance</button>
+      <button class="tab-btn"        data-tab="websec">🛡️ Web Security</button>
       <button class="tab-btn"        data-tab="education">📚 Learn</button>
       <button class="tab-btn"        data-tab="dashboard">📊 Dashboard</button>
     </nav>
@@ -738,6 +741,87 @@
   </section>
 
   <!-- ══════════════════════════════════════════
+       TAB — WEB APPLICATION SECURITY ASSESSMENT
+  ══════════════════════════════════════════ -->
+  <section class="tab-panel" id="tab-websec">
+    <div class="panel-header">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
+        <div>
+          <h1>🛡️ Web Application Security Assessment</h1>
+          <p>Automated, safe audit of application security headers, session cookies, debug states, rate limiting, and input controls.</p>
+        </div>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <button class="btn-primary" id="run-websec-btn">▶ Run Assessment</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Summary Metrics Grid -->
+    <div class="dash-top" id="websec-summary-cards" style="margin-bottom: 1.5rem;">
+      <div class="dash-stat-card">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-label">Security Posture Score</div>
+        <div class="stat-value" id="websec-score">—</div>
+      </div>
+      <div class="dash-stat-card">
+        <div class="stat-icon">✅</div>
+        <div class="stat-label">Passed Checks</div>
+        <div class="stat-value" id="websec-pass" style="color: var(--green);">—</div>
+      </div>
+      <div class="dash-stat-card">
+        <div class="stat-icon">⚠️</div>
+        <div class="stat-label">Warnings</div>
+        <div class="stat-value" id="websec-warn" style="color: var(--orange);">—</div>
+      </div>
+      <div class="dash-stat-card">
+        <div class="stat-icon">❌</div>
+        <div class="stat-label">Failed Checks</div>
+        <div class="stat-value" id="websec-fail" style="color: var(--red);">—</div>
+      </div>
+    </div>
+
+    <!-- Filter and View Controls -->
+    <div class="card" style="padding: 0.85rem 1.25rem; margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+      <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+        <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">Category:</span>
+        <select id="websec-filter-category" style="width: auto; padding: 0.3rem 0.75rem; font-size: 0.85rem;">
+          <option value="ALL">All Categories</option>
+          <option value="HTTP Security Headers">HTTP Security Headers</option>
+          <option value="Session Cookie Security">Session Cookie Security</option>
+          <option value="Error Handling & Debug">Error Handling & Debug</option>
+          <option value="Authentication Protections">Authentication Protections</option>
+          <option value="Input Validation & Sanitization">Input Validation & Sanitization</option>
+        </select>
+
+        <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; margin-left: 0.5rem;">Status:</span>
+        <select id="websec-filter-status" style="width: auto; padding: 0.3rem 0.75rem; font-size: 0.85rem;">
+          <option value="ALL">All Statuses</option>
+          <option value="PASS">PASS</option>
+          <option value="WARNING">WARNING</option>
+          <option value="FAIL">FAIL</option>
+          <option value="NOT_VERIFIED">NOT VERIFIED</option>
+        </select>
+      </div>
+
+      <div style="font-size: 0.82rem; color: var(--text-muted);" id="websec-last-run">
+        Status: Ready to audit
+      </div>
+    </div>
+
+    <!-- Findings Container -->
+    <div id="websec-findings-container">
+      <div class="card" style="text-align: center; padding: 3rem 1.5rem;">
+        <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">🛡️</div>
+        <h2 style="font-size: 1.15rem; margin-bottom: 0.5rem;">Automated Security Audit Ready</h2>
+        <p style="max-width: 540px; margin: 0 auto 1.5rem; font-size: 0.9rem; color: var(--text-secondary);">
+          Click <strong>Run Assessment</strong> above to safely inspect HTTP security headers, cookie flags, debug protections, rate limiters, and input sanitization without destructive testing.
+        </p>
+        <button class="btn-primary" id="run-websec-hero-btn">▶ Run Security Assessment Now</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
        TAB 5 — SECURITY DASHBOARD
   ══════════════════════════════════════════ -->
 
@@ -792,24 +876,147 @@
       </div>
     </div>
 
-    <!-- Event log -->
+    <!-- Quick Navigation Hub -->
+    <div class="card mt-md">
+      <h2 class="card-title">⚡ Testing Modules & Assessments</h2>
+      <p class="card-desc">Jump directly to any authentication testing module or security compliance assessment.</p>
+      <div style="display:flex; gap:0.75rem; flex-wrap:wrap; margin-top:0.5rem;">
+        <button class="btn-ghost sm dash-nav-link" data-goto="password">🔐 Password Analyser</button>
+        <button class="btn-ghost sm dash-nav-link" data-goto="attack">⚔️ Attack Simulation</button>
+        <button class="btn-ghost sm dash-nav-link" data-goto="mfa">🛡️ Multi-Factor Auth</button>
+        <button class="btn-ghost sm dash-nav-link" data-goto="compliance">📋 Compliance & Policies</button>
+        <button class="btn-ghost sm dash-nav-link" data-goto="websec">🛡️ Web Security Assessment</button>
+        <button class="btn-ghost sm dash-nav-link" data-goto="education">📚 PCI DSS Quiz & Learn</button>
+      </div>
+    </div>
+
+    <!-- Event log / Audit Trail -->
     <div class="card mt-md">
       <div class="card-title-row">
-        <h2 class="card-title">🪵 Recent Security Log</h2>
+        <div>
+          <h2 class="card-title">📜 Security Event Monitoring & Audit Trail</h2>
+          <p class="card-desc">Structured, queryable audit trail tracking authentication attempts, lockouts, MFA verifications, and compliance executions.</p>
+        </div>
         <div class="dash-actions">
           <button class="btn-ghost sm" id="refresh-dash-btn">🔄 Refresh</button>
           <a class="btn-ghost sm" href="/api/export-report" download>⬇ Export Report</a>
         </div>
       </div>
-      <div class="log-table-wrap">
+
+      <!-- Audit Summary Strip -->
+      <div class="audit-summary-strip mt-sm">
+        <div class="audit-metric-pill">
+          <span class="pill-label">Total Logged:</span>
+          <span class="pill-value" id="audit-stat-total">0</span>
+        </div>
+        <div class="audit-metric-pill pill-fail">
+          <span class="pill-label">Auth Failures:</span>
+          <span class="pill-value" id="audit-stat-auth-fails">0</span>
+        </div>
+        <div class="audit-metric-pill pill-warn">
+          <span class="pill-label">Lockouts:</span>
+          <span class="pill-value" id="audit-stat-lockouts">0</span>
+        </div>
+        <div class="audit-metric-pill pill-mfa">
+          <span class="pill-label">MFA Failures:</span>
+          <span class="pill-value" id="audit-stat-mfa-fails">0</span>
+        </div>
+        <div class="audit-metric-pill pill-high">
+          <span class="pill-label">High / Critical:</span>
+          <span class="pill-value" id="audit-stat-high-sev">0</span>
+        </div>
+        <div class="audit-metric-pill pill-storage">
+          <span class="pill-label">Storage Backend:</span>
+          <span class="pill-value" id="audit-stat-storage">SQLite</span>
+        </div>
+      </div>
+
+      <!-- Filters Bar -->
+      <div class="audit-filters-bar mt-sm">
+        <div class="filter-group">
+          <label for="log-filter-type">Event Type</label>
+          <select id="log-filter-type" class="form-control select-sm">
+            <option value="ALL">All Event Types</option>
+            <option value="AUTH_LOGIN_FAILURE">AUTH_LOGIN_FAILURE</option>
+            <option value="ACCOUNT_LOCKED">ACCOUNT_LOCKED</option>
+            <option value="ACCOUNTS_RESET">ACCOUNTS_RESET</option>
+            <option value="BRUTE_FORCE_SIM">BRUTE_FORCE_SIM</option>
+            <option value="BRUTE_FORCE_SUCCESS">BRUTE_FORCE_SUCCESS</option>
+            <option value="DICT_ATTACK">DICT_ATTACK</option>
+            <option value="DICT_ATTACK_SUCCESS">DICT_ATTACK_SUCCESS</option>
+            <option value="MFA_PW_FAIL">MFA_PW_FAIL</option>
+            <option value="MFA_PW_SUCCESS">MFA_PW_SUCCESS</option>
+            <option value="MFA_OTP_SENT">MFA_OTP_SENT</option>
+            <option value="MFA_OTP_FAIL">MFA_OTP_FAIL</option>
+            <option value="MFA_OTP_SUCCESS">MFA_OTP_SUCCESS</option>
+            <option value="MFA_OTP_EXPIRED">MFA_OTP_EXPIRED</option>
+            <option value="MFA_OTP_LIMIT_EXCEEDED">MFA_OTP_LIMIT_EXCEEDED</option>
+            <option value="RATE_LIMIT_TRIGGERED">RATE_LIMIT_TRIGGERED</option>
+            <option value="SECURITY_ASSESSMENT_RUN">SECURITY_ASSESSMENT_RUN</option>
+            <option value="REPORT_EXPORTED">REPORT_EXPORTED</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="log-filter-severity">Severity</label>
+          <select id="log-filter-severity" class="form-control select-sm">
+            <option value="ALL">All Severities</option>
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="HIGH">HIGH</option>
+            <option value="MEDIUM">MEDIUM</option>
+            <option value="LOW">LOW</option>
+            <option value="INFO">INFO</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="log-filter-outcome">Outcome</label>
+          <select id="log-filter-outcome" class="form-control select-sm">
+            <option value="ALL">All Outcomes</option>
+            <option value="SUCCESS">SUCCESS</option>
+            <option value="FAILURE">FAILURE</option>
+            <option value="BLOCKED">BLOCKED</option>
+            <option value="TRIGGERED">TRIGGERED</option>
+            <option value="EXPIRED">EXPIRED</option>
+          </select>
+        </div>
+
+        <div class="filter-group filter-search">
+          <label for="log-filter-search">Search Text</label>
+          <input type="text" id="log-filter-search" class="form-control input-sm" placeholder="Search detail, event, ID...">
+        </div>
+
+        <div class="filter-group filter-actions">
+          <label>&nbsp;</label>
+          <button class="btn-ghost sm" id="log-filter-reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="log-table-wrap mt-sm">
         <table class="log-table" id="log-table">
           <thead>
-            <tr><th>Time</th><th>Event</th><th>Detail</th><th>Risk</th></tr>
+            <tr>
+              <th>Time</th>
+              <th>Module / ID</th>
+              <th>Event Type</th>
+              <th>Outcome</th>
+              <th>Severity</th>
+              <th>Detail</th>
+            </tr>
           </thead>
           <tbody id="log-body">
-            <tr><td colspan="4" class="empty-row">No events yet.</td></tr>
+            <tr><td colspan="6" class="empty-row">No events yet.</td></tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Pagination -->
+      <div class="log-pagination" id="log-pagination">
+        <span class="pagination-info" id="log-pagination-info">Showing 0-0 of 0 events</span>
+        <div class="pagination-buttons">
+          <button class="btn-ghost sm" id="log-prev-page" disabled>◀ Prev</button>
+          <button class="btn-ghost sm" id="log-next-page" disabled>Next ▶</button>
+        </div>
       </div>
     </div>
   </section>

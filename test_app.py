@@ -1642,6 +1642,107 @@ class TestPCIDSSKnowledgeQuiz(AuthLabTestCase):
 
 
 # ═══════════════════════════════════════════════════════════════
+# PHASE 4 — FINAL SECURITY HARDENING TESTS
+# ═══════════════════════════════════════════════════════════════
+
+class TestSecurityHardening(AuthLabTestCase):
+    """Verifies final security controls: CSRF tokens, payload limits, password bounds, multi-hop rate limits."""
+
+    def test_csrf_token_endpoint(self):
+        """GET /api/csrf-token generates and returns a session CSRF token."""
+        resp = self.client.get("/api/csrf-token")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertIn("csrf_token", data)
+        self.assertGreaterEqual(len(data["csrf_token"]), 24)
+
+    def test_index_embeds_csrf_meta(self):
+        """GET / embeds csrf-token meta tag in HTML."""
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn('<meta name="csrf-token"', html)
+
+    def test_oversized_password_rejected(self):
+        """Password exceeding 1024 characters is rejected with HTTP 400."""
+        huge_pw = "A" * 1025
+        resp, data = self.json_post("/api/password/analyse", {"password": huge_pw})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("error", data)
+        self.assertIn("1024", data["error"])
+
+    def test_payload_exceeding_1mb_rejected_413(self):
+        """Payload exceeding 1MB limit triggers clean HTTP 413 error without server crash."""
+        huge_payload = "x" * (1024 * 1024 + 100)
+        resp = self.client.post(
+            "/api/password/analyse",
+            data=huge_payload,
+            content_type="application/json"
+        )
+        self.assertEqual(resp.status_code, 413)
+
+    def test_multihop_forwarded_for_rate_limiting(self):
+        """Rate limiting extracts the first client IP in a comma-separated X-Forwarded-For header."""
+        from app import rate_limit_records, AUTH_RATE_LIMIT_MAX_REQUESTS
+        rate_limit_records.clear()
+
+        # Send requests with multi-hop X-Forwarded-For
+        for _ in range(AUTH_RATE_LIMIT_MAX_REQUESTS):
+            self.client.post(
+                "/api/auth/brute-force",
+                json={"username": "bob", "attempts": 1},
+                headers={"X-Forwarded-For": "198.51.100.42, 203.0.113.195, 70.41.3.18"}
+            )
+
+        # 11th request with same client IP but different proxies in chain should still be rate limited
+        blocked_resp = self.client.post(
+            "/api/auth/brute-force",
+            json={"username": "bob", "attempts": 1},
+            headers={"X-Forwarded-For": "198.51.100.42, 10.0.0.1"}
+        )
+        self.assertEqual(blocked_resp.status_code, 429)
+
+    def test_csrf_validation_when_testing_disabled(self):
+        """Verify CSRF blocking when testing mode is temporarily disabled."""
+        from app import app
+        original_testing = app.config.get("TESTING")
+        try:
+            app.config["TESTING"] = False
+            # Request with mismatched origin should be blocked
+            resp = self.client.post(
+                "/api/auth/reset",
+                headers={"Origin": "https://malicious-attacker.com", "Host": "127.0.0.1:5000"}
+            )
+            self.assertEqual(resp.status_code, 403)
+        finally:
+            app.config["TESTING"] = original_testing
+
+    def test_untrusted_proxy_forwarded_for_ignored(self):
+        """When upstream peer is untrusted, X-Forwarded-For header is ignored to prevent IP spoofing."""
+        from app import get_client_ip
+        with app.test_request_context(
+            "/api/dashboard",
+            environ_base={"REMOTE_ADDR": "93.184.216.34"},
+            headers={"X-Forwarded-For": "203.0.113.1"}
+        ):
+            ip = get_client_ip()
+            self.assertEqual(ip, "93.184.216.34")
+
+
+    def test_trusted_proxy_forwarded_for_accepted(self):
+        """When upstream peer is a trusted loopback/proxy, valid X-Forwarded-For candidate is honored."""
+        from app import get_client_ip
+        with app.test_request_context(
+            "/api/dashboard",
+            environ_base={"REMOTE_ADDR": "127.0.0.1"},
+            headers={"X-Forwarded-For": "203.0.113.1"}
+        ):
+            ip = get_client_ip()
+            self.assertEqual(ip, "203.0.113.1")
+
+
+
+# ═══════════════════════════════════════════════════════════════
 # ENTRY POINT
 # ═══════════════════════════════════════════════════════════════
 

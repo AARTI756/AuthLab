@@ -8,3 +8,7 @@ venv/
 backup/
 .pytest_cache/
 task.md
+*.db
+*.sqlite
+*.sqlite3
+instance/

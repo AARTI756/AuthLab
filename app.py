@@ -19,7 +19,9 @@ import smtplib
 from email.mime.text import MIMEText
 from datetime import datetime
 from functools import wraps
+import ipaddress
 from werkzeug.security import generate_password_hash, check_password_hash
+from security_events import record_security_event, query_security_events
 
 app = Flask(__name__)
 
@@ -65,6 +67,9 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 #   - Production:  True  — requires HTTPS; set FLASK_ENV=production in your server environment.
 app.config["SESSION_COOKIE_SECURE"] = IS_PRODUCTION
 
+# Maximum request payload size (1 MB limit mitigates memory exhaustion DoS)
+app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024
+
 # ─────────────────────────────────────────────
 # CONFIG & CONSTANTS
 # ─────────────────────────────────────────────
@@ -79,15 +84,67 @@ AUTH_RATE_LIMIT_WINDOW = 60         # 60-second sliding window
 AUTH_RATE_LIMIT_MAX_REQUESTS = 10   # Max 10 authentication requests per window per IP
 rate_limit_records = {}             # Tracks request timestamps: {(ip, endpoint): [timestamps]}
 
+# Trusted reverse-proxy configuration
+# Set TRUST_PROXY=true to honor X-Forwarded-For from authorized upstream proxies.
+# TRUSTED_PROXIES can specify explicit IPs or CIDR networks (comma-separated).
+# Defaults trust loopback and private/container networks (standard for Render / Docker).
+TRUST_PROXY = os.environ.get("TRUST_PROXY", "true" if IS_PRODUCTION else "true").lower() in ("true", "1", "yes")
+TRUSTED_PROXIES = [p.strip() for p in os.environ.get("TRUSTED_PROXIES", "127.0.0.1,::1,localhost,testclient").split(",") if p.strip()]
+
+def is_trusted_proxy(remote_addr: str) -> bool:
+    """
+    Determine if the immediate connection peer (request.remote_addr) is an authorized reverse proxy.
+    Only trusted proxies are permitted to supply client IP addresses via X-Forwarded-For.
+    """
+    if not TRUST_PROXY:
+        return False
+    if not remote_addr:
+        # In-process Flask test_client may have None or empty remote_addr
+        return True
+    if "*" in TRUSTED_PROXIES or remote_addr in TRUSTED_PROXIES:
+        return True
+    try:
+        ip = ipaddress.ip_address(remote_addr)
+        if ip.is_loopback or ip.is_private:
+            return True
+        for trusted in TRUSTED_PROXIES:
+            try:
+                if "/" in trusted and ip in ipaddress.ip_network(trusted, strict=False):
+                    return True
+            except ValueError:
+                pass
+    except ValueError:
+        pass
+    return False
+
+def get_client_ip() -> str:
+    """
+    Extract and sanitize client IP address handling multi-hop proxies safely.
+    Validates that:
+      1. Forwarded headers are only evaluated when the immediate peer is a trusted reverse proxy.
+      2. The extracted client candidate is a syntactically valid IPv4 or IPv6 address.
+    Falls back strictly to request.remote_addr or '127.0.0.1' when untrusted, missing, or malformed.
+    """
+    peer = request.remote_addr or ""
+    if is_trusted_proxy(peer):
+        xff = request.headers.get("X-Forwarded-For")
+        if xff:
+            candidate = xff.split(",")[0].strip()
+            if candidate:
+                try:
+                    ip_obj = ipaddress.ip_address(candidate)
+                    return str(ip_obj)
+                except ValueError:
+                    pass
+    return peer or "127.0.0.1"
+
+
 def rate_limit(endpoint_name):
     """Decorator to apply sliding-window rate limiting to API endpoints by client IP."""
     def decorator(f):
         @wraps(f)
         def wrapped(*args, **kwargs):
-            ip = request.remote_addr
-            if request.headers.getlist("X-Forwarded-For"):
-                ip = request.headers.getlist("X-Forwarded-For")[0]
-            
+            ip = get_client_ip()
             key = (ip, endpoint_name)
             now = time.time()
             
@@ -96,7 +153,7 @@ def rate_limit(endpoint_name):
             timestamps = [t for t in timestamps if now - t < AUTH_RATE_LIMIT_WINDOW]
             
             if len(timestamps) >= AUTH_RATE_LIMIT_MAX_REQUESTS:
-                log_event("RATE_LIMIT_TRIGGERED", f"Rate limit exceeded for IP {ip} on '{endpoint_name}'", "medium")
+                log_event("RATE_LIMIT_TRIGGERED", f"Rate limit exceeded for IP {ip} on '{endpoint_name}'", "medium", outcome="BLOCKED", module="AUTH")
                 return jsonify({
                     "success": False,
                     "message": "Too many requests. Please wait before trying again."
@@ -147,17 +204,46 @@ COMMON_PASSWORDS = load_common_passwords()
 # ─────────────────────────────────────────────
 # HELPER: log security events
 # ─────────────────────────────────────────────
-def log_event(event_type, detail, risk="low"):
-    """Append an event to the in-memory security log."""
-    security_log.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "event":     event_type,
-        "detail":    detail,
-        "risk":      risk,
-    })
-    # Keep only the latest 50 events
-    if len(security_log) > 50:
-        security_log.pop(0)
+def log_event(event_type, detail, risk="low", outcome=None, module=None):
+    """
+    Append an event to both the in-memory security log and SQLite audit trail.
+    Preserves full backward compatibility with legacy calls and tests.
+    """
+    ev_upper = str(event_type).upper()
+    if module is None:
+        if ev_upper.startswith("MFA_") or "OTP" in ev_upper:
+            module = "MFA"
+        elif "BRUTE_FORCE" in ev_upper or "DICT_ATTACK" in ev_upper or "ACCOUNT_LOCKED" in ev_upper or "ACCOUNTS_RESET" in ev_upper:
+            module = "AUTH"
+        elif "PASSWORD_" in ev_upper:
+            module = "PASSWORD"
+        elif "SECURITY_ASSESSMENT" in ev_upper:
+            module = "ASSESSMENT"
+        elif "POLICY" in ev_upper or "COMPLIANCE" in ev_upper or "QUIZ" in ev_upper:
+            module = "COMPLIANCE"
+        else:
+            module = "CORE"
+
+    if outcome is None:
+        if "FAIL" in ev_upper or "LOCKED" in ev_upper or "ERROR" in ev_upper:
+            outcome = "FAILURE"
+        elif "LIMIT_EXCEEDED" in ev_upper:
+            outcome = "BLOCKED"
+        elif "TRIGGERED" in ev_upper:
+            outcome = "TRIGGERED"
+        elif "EXPIRED" in ev_upper:
+            outcome = "EXPIRED"
+        else:
+            outcome = "SUCCESS"
+
+    return record_security_event(
+        event_type=event_type,
+        detail=detail,
+        severity=risk,
+        outcome=outcome,
+        module=module,
+        in_memory_log=security_log
+    )
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -1203,14 +1289,82 @@ def handle_unexpected_error(e):
     }), 500
 
 
+@app.errorhandler(413)
+def handle_payload_too_large(e):
+    """Handle oversized payloads exceeding MAX_CONTENT_LENGTH."""
+    log_event("PAYLOAD_TOO_LARGE", "Request body exceeded maximum allowed size (1MB)", "medium", outcome="BLOCKED", module="CORE")
+    return jsonify({
+        "error": "Payload too large. Maximum allowed size is 1MB.",
+        "success": False
+    }), 413
+
+
+@app.before_request
+def verify_csrf():
+    """Verify CSRF token and Same-Origin on state-changing requests."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    # Bypassed during automated test runners when app.config["TESTING"] is True
+    if app.config.get("TESTING"):
+        return None
+
+    # Validate X-CSRF-Token header if token is in session
+    csrf_header = request.headers.get("X-CSRF-Token")
+    expected_token = session.get("csrf_token")
+    if expected_token and csrf_header:
+        if not secrets.compare_digest(csrf_header, expected_token):
+            log_event("CSRF_REJECTED", "Invalid CSRF token on state-changing request", "high", outcome="BLOCKED", module="CORE")
+            return jsonify({"error": "Invalid CSRF token", "success": False}), 403
+
+    # If active session exists, state-changing requests must include CSRF token or custom AJAX header
+    if expected_token and not csrf_header and request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        log_event("CSRF_REJECTED", "Missing CSRF verification header on state-changing request", "high", outcome="BLOCKED", module="CORE")
+        return jsonify({"error": "Missing CSRF token", "success": False}), 403
+
+    # Validate Origin header if present (anti-cross-site form submission)
+    origin = request.headers.get("Origin")
+    if origin:
+        host = request.headers.get("Host")
+        origin_host = origin.split("://")[-1].split(":")[0]
+        host_name = host.split(":")[0] if host else ""
+        if host_name and origin_host != host_name:
+            log_event("CSRF_ORIGIN_MISMATCH", f"Origin '{origin}' does not match host '{host}'", "high", outcome="BLOCKED", module="CORE")
+            return jsonify({"error": "Cross-origin request blocked", "success": False}), 403
+
+    # Validate Referer header if present and Origin is absent
+    referer = request.headers.get("Referer")
+    if not origin and referer:
+        host = request.headers.get("Host")
+        try:
+            referer_host = referer.split("://")[-1].split("/")[0].split(":")[0]
+            host_name = host.split(":")[0] if host else ""
+            if host_name and referer_host != host_name:
+                log_event("CSRF_REFERER_MISMATCH", f"Referer '{referer}' does not match host '{host}'", "high", outcome="BLOCKED", module="CORE")
+                return jsonify({"error": "Cross-origin request blocked", "success": False}), 403
+        except Exception:
+            pass
+
+    return None
+
+
 # ═══════════════════════════════════════════════════════════════
 # FLASK ROUTES
 # ═══════════════════════════════════════════════════════════════
 
 @app.route("/")
 def index():
-    """Render the main single-page application."""
-    return render_template("index.html")
+    """Render the main single-page application with a fresh session CSRF token."""
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_hex(24)
+    return render_template("index.html", csrf_token=session["csrf_token"])
+
+
+@app.route("/api/csrf-token", methods=["GET"])
+def api_csrf_token():
+    """Return active session CSRF token."""
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_hex(24)
+    return jsonify({"csrf_token": session["csrf_token"]})
 
 
 # ── Password Analysis ──────────────────────────────────────────
@@ -1229,6 +1383,8 @@ def api_password_analyse():
         return jsonify({"error": "Password must be a string"}), 400
     if password == "":
         return jsonify({"error": "Password cannot be empty"}), 400
+    if len(password) > 1024:
+        return jsonify({"error": "Password exceeds maximum permitted length (1024 characters)"}), 400
         
     result = analyse_password(password)
     log_event("PASSWORD_CHECK", f"Password analysed — strength: {result['strength']}", "low")
@@ -2849,6 +3005,64 @@ def api_dashboard():
     return jsonify(get_dashboard_data())
 
 
+# ── Security Event Monitoring API ──────────────────────────────
+@app.route("/api/security-events", methods=["GET"])
+def api_security_events():
+    """
+    Retrieve security audit trail events with filtering, bounded pagination,
+    and high-level metric summaries.
+    """
+    event_type = request.args.get("type", "ALL")
+    severity = request.args.get("severity", "ALL")
+    outcome = request.args.get("outcome", "ALL")
+    search = request.args.get("search", "")
+
+    try:
+        limit = int(request.args.get("limit", 20))
+    except (ValueError, TypeError):
+        limit = 20
+
+    try:
+        offset = int(request.args.get("offset", 0))
+    except (ValueError, TypeError):
+        offset = 0
+
+    results = query_security_events(
+        event_type=event_type,
+        severity=severity,
+        outcome=outcome,
+        search=search,
+        limit=limit,
+        offset=offset,
+        fallback_log=security_log
+    )
+    return jsonify(results)
+
+
+# In-memory store for latest security assessment report
+latest_security_assessment_store = {}
+
+# ── Web Security Assessment ───────────────────────────────────
+@app.route("/api/security-assessment", methods=["GET"])
+def api_security_assessment():
+    """Run automated inspection of application security architecture."""
+    try:
+        from security_assessment import run_full_security_assessment
+        assessment = run_full_security_assessment(app, client=app.test_client(), is_production=IS_PRODUCTION)
+        # Store in in-memory store and session summary to avoid cookie bloat
+        latest_security_assessment_store["latest"] = assessment
+        session["has_sec_assessment"] = True
+        log_event(
+            "SECURITY_ASSESSMENT_RUN",
+            f"Security assessment executed: {assessment['summary']['pass']}/{assessment['summary']['total']} checks passed ({assessment['summary']['score']}%)",
+            "low"
+        )
+        return jsonify(assessment)
+    except Exception as e:
+        log_event("SECURITY_ASSESSMENT_ERROR", f"Error during security assessment: {str(e)}", "high")
+        return jsonify({"error": "Failed to complete security assessment."}), 500
+
+
 # ── Export Report ──────────────────────────────────────────────
 @app.route("/api/export-report", methods=["GET"])
 def api_export_report():
@@ -2901,8 +3115,46 @@ def api_export_report():
         "  only and do not represent official certification or legal compliance.",
     ]
 
+    # Add Web Application Security Assessment findings if available
+    sec_assess = latest_security_assessment_store.get("latest")
+    if not sec_assess:
+        # Fall back to live calculation if not in store
+        try:
+            from security_assessment import run_full_security_assessment
+            sec_assess = run_full_security_assessment(app, client=app.test_client(), is_production=IS_PRODUCTION)
+        except Exception:
+            sec_assess = None
+
+    if sec_assess and "summary" in sec_assess:
+        s = sec_assess["summary"]
+        lines += [
+            "",
+            "WEB APPLICATION SECURITY ASSESSMENT",
+            "-" * 40,
+            f"  Assessment Date: {sec_assess.get('timestamp', 'N/A')}",
+            f"  Environment    : {sec_assess.get('environment', 'N/A').upper()}",
+            f"  Overall Score  : {s.get('score', 0)}%",
+            f"  Total Checks   : {s.get('total', 0)}  (PASS: {s.get('pass', 0)}, FAIL: {s.get('fail', 0)}, WARNING: {s.get('warning', 0)})",
+            "",
+            "  DETAILED ASSESSMENT FINDINGS:",
+        ]
+        for f in sec_assess.get("findings", []):
+            lines.append(f"  [{f['status']:7}] {f['id']} - {f['title']} ({f['category']})")
+            lines.append(f"            Severity: {f['severity']} | Method: {f['verification_method']}")
+            lines.append(f"            Evidence: {f['evidence']}")
+            lines.append(f"            Guidance: {f['recommendation']}")
+            lines.append("")
+
     lines.append("=" * 60)
     report_text = "\n".join(lines)
+
+    log_event(
+        "REPORT_EXPORTED",
+        "Plain-text security report exported",
+        risk="low",
+        outcome="SUCCESS",
+        module="CORE"
+    )
 
     from flask import Response
     return Response(

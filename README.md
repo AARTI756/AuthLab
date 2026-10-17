@@ -4,210 +4,219 @@ Flask Backend + HTML/CSS/JavaScript Frontend Single-Page Application (SPA)
 
 ---
 
-## Project Overview
+## Background & Academic Problem Statement: El Banco Bank (PBL 1)
 
-AUTHLAB is an educational application designed to demonstrate and assess security practices surrounding web authentication. It integrates password analysis, attack simulation, multi-factor authentication (MFA), compliance checks, and a live security logging dashboard.
+In the **Web Application Security** subject, the **PBL 1 (Project-Based Learning 1)** problem statement provided by our sir focuses on **"El Banco Bank"**, a simulated financial institution facing urgent authentication vulnerabilities:
+
+1. **Susceptibility to Credential Attacks**: The bank's customer and staff accounts were vulnerable to online dictionary attacks, automated brute-forcing, and credential stuffing due to weak password choices and absent rate limiting.
+2. **Missing Account Lockout Safeguards**: Attackers could submit unbounded password guesses without triggering account suspension or lockout thresholds.
+3. **Single-Factor Authentication Weakness**: Critical banking transactions and logins relied solely on single-factor passwords without secondary multi-factor verification (MFA).
+4. **Lack of Compliance & Policy Baselines**: The institution lacked an automated mechanism to benchmark internal authentication configurations against industry and financial regulatory standards (PCI DSS v4.0, NIST SP 800-63B, CIS Controls v8, Windows Active Directory, and AWS IAM policies).
+5. **Absence of Centralized Audit Trails & Posture Monitoring**: Security administrators had no real-time audit log, tamper-resistant security event trail, or non-destructive posture evaluation to detect and respond to attacks.
+
+**AUTHLAB** was engineered directly to address the El Banco Bank problem statement. It delivers an interactive, safe laboratory to analyze password entropy, simulate controlled attacks against vulnerable accounts, enforce multi-factor authentication with time-limited OTPs, benchmark enterprise password policies, conduct automated architectural assessments, and maintain a structured, persistent security audit trail.
 
 ---
 
-## Folder Structure
+## System Architecture
 
 ```
 smart_auth_tool/
-├── app.py                  ← Flask backend (controllers, routes & compliance engine)
-├── test_app.py             ← Pytest suite (138 unit, integration, and security checks)
-├── requirements.txt        ← Python dependencies (Flask & pytest)
-├── wordlist.txt            ← Common passwords dictionary
-├── .env.example            ← Configuration templates
-├── .gitignore              ← Excludes venv, pycache, .env, and local IDE configs
+├── app.py                      ← Flask backend (WSGI entry point app:app, routes & rate limiters)
+├── security_assessment.py      ← Web Security Assessment engine (19 automated checks)
+├── security_events.py          ← Security Event Monitoring & Audit Trail (SQLite + in-memory fallback)
+├── test_app.py                 ← Core test suite (146 unit, integration, CSRF & proxy security checks)
+├── test_security_assessment.py ← Security assessment test suite (10 checks)
+├── test_security_events.py     ← Audit trail test suite (14 checks)
+├── requirements.txt            ← Runtime & test dependencies (Flask, gunicorn, pytest)
+├── wordlist.txt                ← Common passwords dictionary
+├── .env.example                ← Environment configuration template
+├── .gitignore                  ← Excludes venv, pycache, .env, *.db, *.sqlite, and local caches
 ├── templates/
-│   └── index.html          ← Main HTML structure
+│   └── index.html              ← Single-page application template (cybersecurity dark theme)
 └── static/
     ├── css/
-    │   └── style.css       ← Custom styles (Terminal-meets-professional theme)
+    │   └── style.css           ← Responsive styles (mobile, tablet, desktop)
     └── js/
-        └── main.js         ← Frontend logic, API callbacks, and DOM rendering
+        └── main.js             ← Frontend controllers, API fetch wrapper, and DOM rendering
 ```
 
 ---
 
-## Setup & Running Locally
+## Setup & Running Locally (Windows & Cross-Platform)
 
 ### 1. Prerequisites
-Ensure Python (3.8+) is installed. Make sure it is added to your path.
-
-Verify:
-```bash
+Ensure Python (3.8+) is installed and available in your environment path. Verify with:
+```powershell
 python --version
 ```
 
 ### 2. Virtual Environment Setup
-Navigate to the root directory and create a Python virtual environment:
-```bash
+Navigate to the project root directory and create a virtual environment:
+```powershell
 # Create venv
 python -m venv venv
 
-# Activate venv (Windows PowerShell)
+# Activate venv on Windows (PowerShell)
 .\venv\Scripts\Activate.ps1
 
-# Activate venv (Mac/Linux)
+# (Alternative on Windows Command Prompt)
+.\venv\Scripts\activate.bat
+
+# (Alternative on macOS/Linux)
 source venv/bin/activate
 ```
 
 ### 3. Install Dependencies
-```bash
+```powershell
 pip install -r requirements.txt
 ```
 
-### 4. Configuration (.env)
-Copy `.env.example` to `.env`:
-```bash
+### 4. Safe Secret Configuration (.env)
+Create a `.env` file based on `.env.example`:
+```powershell
 copy .env.example .env
 ```
-Fill out the values in `.env`:
-*   `SECRET_KEY`: A cryptographically secure random string.
-*   `FLASK_ENV`: Set to `development` for local testing, or `production` to enable secure cookies and HSTS.
-*   `SMTP_HOST`/`SMTP_PORT`/`SMTP_USERNAME`/`SMTP_PASSWORD`: SMTP credentials to send actual OTP verification emails.
-*   `MFA_OTP_RECIPIENT`: The email that will receive the OTP during MFA testing.
+Configure your environment parameters:
+* `SECRET_KEY`: A high-entropy cryptographic key (generate using `python -c "import secrets; print(secrets.token_hex(32))"`).
+* `FLASK_ENV`: Set to `development` for local HTTP testing, or `production` to activate strict HSTS and `Secure` cookie attributes.
+* `TRUST_PROXY`: Set to `true` (default in production) to evaluate `X-Forwarded-For` from trusted upstream peers.
+* `TRUSTED_PROXIES`: Comma-separated list of trusted upstream IP addresses or CIDR networks (defaults to `127.0.0.1,::1,localhost`).
+* `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`: SMTP server credentials for actual OTP email delivery.
+* `MFA_OTP_RECIPIENT`: Destination email address for MFA OTP testing.
+
+> [!NOTE]
+> Plaintext secrets and database files must never be committed to source control. `.gitignore` explicitly prevents `.env`, `*.db`, `*.sqlite`, and test artifacts from being tracked.
 
 ### 5. Running the Application
-```bash
+For local development:
+```powershell
 python app.py
 ```
 Open your browser at: **http://127.0.0.1:5000**
 
----
-
-## Running the Automated Test Suite
-
-A complete test suite covering all modules, security configurations, headers, and rate limiting is provided in `test_app.py`. All SMTP operations are mocked during testing to support offline runs.
-
-Run the tests using `pytest` inside the virtual environment:
-```bash
-python -m pytest test_app.py -v
+For production WSGI execution (as configured on Render):
+```powershell
+gunicorn app:app
 ```
 
 ---
 
-## Demo Accounts
+## Automated Test Verification
 
-The application uses an in-memory database of demo users. All credentials are stored securely using `scrypt` hashing:
+A comprehensive automated test suite covers all application routes, attack simulations, compliance logic, security headers, reverse-proxy IP handling, CSRF protections, and database fallbacks:
 
-| Username | Password       | Simulation search space | Notes |
-|---|---|---|---|
-| **alice** | `Alice@2024!` | Outside search space | Strong, complex password. |
-| **bob** | `password` | Inside brute-force | Weak, easily guessed password. |
-| **charlie** | `123456` | Inside dictionary | Extremely weak common password. |
-| **dave** | `Dave$ecure99` | Outside search space | Strong password. |
+- `test_app.py` (146 core application, integration, and security checks)
+- `test_security_assessment.py` (10 automated security architecture checks)
+- `test_security_events.py` (14 structured audit trail & persistence checks)
+
+Run the full suite:
+```powershell
+python -m pytest -v --tb=short
+```
 
 ---
 
-## Core Modules & Features
+## Demo Accounts (Controlled Search Space)
+
+All demonstration credentials are stored in-memory using `scrypt` hashing with unique salts:
+
+| Username | Demo Password | In Attack Search Space? | Purpose in El Banco Simulation |
+|---|---|---|---|
+| **alice** | `Alice@2024!` | No | Strong account; primary subject for MFA walkthrough. |
+| **bob** | `password` | Yes (Brute-Force) | Weak password demonstrating fast automated cracking. |
+| **charlie** | `123456` | Yes (Dictionary) | Extremely common password demonstrating dictionary attack. |
+| **dave** | `Dave$ecure99` | No | Strong baseline account. |
+
+---
+
+## Core Application Modules
 
 ### 1. Password Security Analyzer
-*   Evaluates password length, character variations (uppercase, lowercase, numbers, symbols), and common patterns.
-*   Determines strength rating (Weak, Medium, Strong) and computes an overall score out of 100.
-*   Provides dynamic, actionable improvement tips.
+- Evaluates length, character variety (uppercase, lowercase, digits, symbols), and common password dictionary matches.
+- Produces a weighted score (0–100) and actionable security recommendations.
+- Enforces an upper limit of 1024 characters to prevent Regex Denial of Service (ReDoS) and CPU exhaustion attacks.
 
 ### 2. Authentication Attack Simulator
-*   **Brute-Force Simulation**: Generates random candidate strings and checks them against the target account.
-*   **Dictionary Attack Simulation**: Tests candidate passwords sequentially using `wordlist.txt`.
-*   **Account Lockout Policy**: Simulates standard lockout controls by disabling accounts after 3 consecutive failures. Accounts can be unlocked using the "Reset Accounts" button.
+- **Brute-Force Attack**: Generates random candidate strings and evaluates them against the selected demo account.
+- **Dictionary Attack**: Tests candidate passwords sequentially against `wordlist.txt`.
+- **Account Lockout Policy**: Automatically locks out an account after 3 consecutive failed attempts (HTTP 403 response). Accounts can be administratively restored via the "Reset Accounts" button.
+- **Strict Boundary**: Attacks are constrained exclusively to predefined internal demo accounts. No external scanning or arbitrary target testing is permitted.
 
-### 3. Secure Multi-Factor Authentication (MFA)
-*   **Two-step flow**: Password verification followed by a time-limited One-Time Password (OTP).
-*   **Email Delivery**: OTPs are sent to the configured `MFA_OTP_RECIPIENT` using smtplib.
-*   **Hashing & Storage**: Plaintext OTP values are never stored on the server or returned in API responses. They are hashed using SHA-256 and compared.
-*   **Policies**: Evaluates expiration (120s timer), limits failed attempts (max 3 tries), and enforces replay prevention (OTP is invalidated immediately on use).
+### 3. Multi-Factor Authentication (MFA)
+- **Two-Step Verification**: Initial credential verification followed by a 6-digit One-Time Password (OTP).
+- **Safe State Handling**: Plaintext OTP values are never stored or logged. They are hashed using SHA-256 for comparison.
+- **Replay & Expiry Controls**: OTPs expire after 120 seconds, permit a maximum of 3 entry attempts, and are immediately wiped upon single use to prevent replay attacks.
 
-### 4. Educational UI
-*   Information cards detailing password auth, token auth, biometric auth, and MFA pros/cons.
-*   Educational table summarizing common authentication attacks (Phishing, Stuffing, OTP Bypass) and corresponding defenses.
+### 4. Educational UI & PCI DSS Quiz
+- Instructional overview of passwords, session tokens, biometrics, and multi-factor models.
+- Attack table categorizing credential stuffing, brute force, and phishing with mitigations.
+- **PCI DSS v3.2.1 Knowledge Check**: A 12-question quiz located in the **Learn** tab providing real-time scoring, standard citations, and explanations.
 
-### 5. Compliance & Policy Assessment
-*   **Password Compliance check**: Evaluates password strings against educational baseline rules derived from NIST SP 800-63B, CIS Benchmarks, PCI DSS v4.0, Windows Active Directory defaults, and AWS IAM defaults.
-*   **Custom Policy Builder**: Users can construct custom policy configurations (minimum length, complexity rules, password rotation limits, lockout levels) and assess overall alignment.
-*   *Disclaimer: Results are explicitly labeled as Educational Alignment assessments and do not guarantee legal/technical compliance certification.*
+### 5. Compliance & Policy Assessment Engine
+- **Framework Matrix**: 8-rule comparison matrix comparing NIST SP 800-63B, PCI DSS v4.0, and CIS Controls v8.
+- **Interactive Matrix Simulator**: Enables custom policy definition and identifies framework compliance gaps.
+- **Active Directory Assessment**: Analyzes 6 core Windows AD password policies (including reversible encryption hazard detection).
+- **AWS IAM Assessment**: Assesses 7 AWS IAM account policy settings for enterprise compliance.
 
-### 6. Security Dashboard
-*   Aggregates live metrics including current risk levels, log volume, and detected vulnerabilities.
-*   Displays a real-time log of security events (failed logins, account lockouts, rate limit blocks).
-*   **Report Export**: Generates and downloads a clean text-based report (`security_report.txt`) summarizing current status, logs, and compliance assessments.
+### 6. Web Application Security Assessment Module
+- 19 automated, safe checks evaluating the application's own runtime configuration:
+  - **HTTP Headers**: CSP, HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy.
+  - **Session Cookies**: HttpOnly, SameSite, Secure flag in production, Secret Key entropy.
+  - **Error Handling**: Debug status, custom exception filtering, safe 404/405 routing.
+  - **Authentication Protections**: IP rate limiting, account lockout thresholds, scrypt hashing, OTP lifecycles.
+  - **Input Validation**: Non-JSON rejection, missing field validation, credential non-leakage.
 
----
-
-## Security Hardening Features (Phase 1B)
-
-*   **Cookie Security**: `SESSION_COOKIE_HTTPONLY` is set to `True` (blocks XSS script reads) and `SESSION_COOKIE_SAMESITE` is set to `"Lax"` (blocks CSRF).
-*   **Environment-Aware Configuration**:
-    *   `SESSION_COOKIE_SECURE`: Automatically enabled only when `FLASK_ENV=production` (requires HTTPS).
-    *   `Strict-Transport-Security` (HSTS): Enabled in production to enforce HTTPS without breaking local HTTP runs.
-    *   Flask `debug` mode is disabled in production to prevent leaking raw tracebacks.
-*   **HTTP Security Headers**: Injected into all responses (endpoints and pages):
-    *   `X-Content-Type-Options: nosniff` (MIME-sniffing protection)
-    *   `X-Frame-Options: DENY` (iframe clickjacking protection)
-    *   `Referrer-Policy: strict-origin-when-cross-origin` (controls referrer leaks)
-    *   `Permissions-Policy`: Disables access to sensitive browser APIs (camera, microphone, geolocation).
-    *   `Content-Security-Policy`: Restricts resource loads to trusted origins:
-        *   `style-src`/`font-src` allows Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`).
-        *   `script-src` allows Chart.js CDN (`cdnjs.cloudflare.com`).
-        *   `connect-src` allows `'self'` only (prevents data exfiltration).
-*   **Global Exception Filter**: Prevents unhandled server exceptions from exposing Python traceback details in JSON responses. Standard HTTP errors (400, 401, 403, 404, 429) pass through properly.
-*   **Credential Protection**: The application prevents plaintext passwords, OTP values, OTP hashes, or SMTP credentials from being logged or returned in any API responses.
-*   **Rate Limiting**: sliding-window IP rate limiting is applied to all authentication-related endpoints to prevent brute force automation.
+### 7. Security Event Monitoring & Audit Trail
+- **Standardized Schema**: Captures `id`, `timestamp`, `event_type`, `severity` (INFO, LOW, MEDIUM, HIGH, CRITICAL), `outcome` (SUCCESS, FAILURE, BLOCKED, TRIGGERED, EXPIRED), `module`, and sanitized `detail`.
+- **Dual Persistence Architecture**: Stores records in SQLite (`security_events.db`) with an automatic, seamless fallback to an in-memory buffer (`security_log`) if file I/O is restricted.
+- **Log Injection Defense**: Strips newlines (`\r`, `\n`) and non-printable control characters from all recorded details.
+- **Zero-Credential Guarantee**: Strictly excludes raw passwords, OTPs, session keys, and SMTP credentials from logs and exported reports.
 
 ---
 
-## Assignment Tasks Coverage
+## Reverse-Proxy Security & Cloud Readiness
 
-The AUTHLAB compliance and training modules directly map to the four required project deliverables:
+### Trusted Reverse-Proxy IP Handling
+When deployed behind reverse proxies (such as Render, Cloudflare, or Nginx), client IP addresses are forwarded in the `X-Forwarded-For` header. AUTHLAB enforces a strict trusted-proxy policy:
+1. `is_trusted_proxy(peer)` verifies that the immediate connection peer (`request.remote_addr`) is an authorized proxy (loopback, private network, or explicitly defined in `TRUSTED_PROXIES`).
+2. Client candidates in `X-Forwarded-For` are validated for correct IPv4/IPv6 syntax using Python's `ipaddress` module.
+3. If the connection peer is untrusted, all client-supplied `X-Forwarded-For` headers are discarded, preventing spoofed IP addresses and rate-limit evasion.
 
-1.  **Task 1: Framework Comparison (NIST SP 800-63B vs. PCI DSS v4.0 vs. CIS Controls v8)**
-    *   *Implementation*: A matrix table comparison covering 8 core policy rules (minimum length, history, complexity, expiration, minimum age, session timeout, account disabling, lockout threshold) with context-based notes and source references. Includes an interactive matrix comparison simulator to check current custom settings.
-2.  **Task 2: Active Directory Password Policy Assessment**
-    *   *Implementation*: An assessment evaluator analyzing local/AD password policies (6 fields, including reversible encryption risk checks) with aligned framework scoring, specific gap counts, and detailed remediation advice.
-3.  **Task 3: AWS IAM Account Password Policy Assessment**
-    *   *Implementation*: Evaluates configuration against AWS IAM security baselines, checking length, character class requirements (upper/lower/symbol/number), reuse history prevention, and expiration age limits.
-4.  **Task 4: PCI DSS v3.2.1 Knowledge Check Quiz**
-    *   *Implementation*: A 12-question interactive security knowledge check located exclusively in the **Learn** tab, complete with immediate score grading, interactive explanations, and official reference standards.
+### Render Free-Tier Ephemeral Storage Notice
+On Render Free Web Services, the application container filesystem is **ephemeral**. The local SQLite database (`security_events.db`) resets whenever the container restarts or a new deployment is triggered.
+- AUTHLAB handles this gracefully by initializing tables on startup and failing over to the in-memory buffer if required.
+- The Dashboard Audit Trail displays a real-time status pill indicating whether records are served from `SQLite (Persistent)` or `In-Memory (Fallback)`.
 
 ---
 
-## Deploying AUTHLAB on Render
+## Step-by-Step Examiner Demonstration Sequence
 
-### Service Configuration
-
-| Setting | Value |
-|---|---|
-| **Service Type** | Web Service |
-| **Runtime** | Python 3 |
-| **Build Command** | `pip install -r requirements.txt` |
-| **Start Command** | `gunicorn app:app` |
-
-### Required Environment Variables
-
-Set the following environment variables in the Render dashboard. **Never commit real values to the repository.**
-
-| Variable | Purpose | Example / Notes |
-|---|---|---|
-| `SECRET_KEY` | Flask session secret | Generate with: `python -c "import secrets; print(secrets.token_hex(24))"` |
-| `FLASK_ENV` | Environment mode | Set to `production` for Render |
-| `SMTP_HOST` | SMTP server | `smtp.gmail.com` |
-| `SMTP_PORT` | SMTP port | `587` |
-| `SMTP_USERNAME` | SMTP login email | Your Gmail address |
-| `SMTP_PASSWORD` | SMTP app password | [Gmail App Password](https://myaccount.google.com/apppasswords) — never your main password |
-| `SMTP_FROM` | Sender address | Same as `SMTP_USERNAME` if omitted |
-| `MFA_OTP_RECIPIENT` | OTP recipient email | Email address that receives the demo OTP |
-
-### Important Deployment Notes
-
-*   The `.env` file is for **local development only** and must **never be committed** to Git.
-*   The application uses **in-memory demonstration state** — demo accounts, security logs, rate-limit counters, and session data are not persisted across server restarts. This is intentional for an academic project.
-*   Gmail SMTP requires a [Google App Password](https://myaccount.google.com/apppasswords), not your regular Gmail password. Enable 2-Step Verification on your Google account first.
-*   The production server uses **Gunicorn** (not Flask's built-in development server). Local development still uses `python app.py`.
+1. **Launch the Application**: Run `python app.py` and navigate to `http://127.0.0.1:5000`. Point out the dark cybersecurity UI and session CSRF token.
+2. **Password Analyzer**: Enter a weak password (`password`) to demonstrate immediate feedback on dictionary vulnerabilities; test a complex passphrase to show entropy calculations.
+3. **Attack Simulator (El Banco Vulnerability Demo)**:
+   - Select user `bob` and initiate a dictionary simulation to show fast credential discovery.
+   - Observe the **Account Lockout** triggering after 3 consecutive failures.
+   - Demonstrate the "Reset Accounts" function to unlock the account.
+4. **MFA Module**:
+   - Log in as `alice` (`Alice@2024!`).
+   - Observe the 120-second countdown timer and attempt counter.
+   - Enter an incorrect OTP to show failure handling and retry limits.
+5. **Compliance & Policy Engine**:
+   - Review the 8-rule Framework Matrix (NIST vs. PCI DSS vs. CIS).
+   - Run the Active Directory Assessment to highlight the critical danger of Reversible Encryption.
+   - Run the AWS IAM Assessment to evaluate cloud credential policies.
+6. **Learn Tab & PCI DSS Quiz**:
+   - Complete the 12-question quiz to demonstrate interactive scoring and standard references.
+7. **Web Security Assessment**:
+   - Click "Run Security Assessment" to display results across 19 live checks.
+   - Demonstrate category and status filtering.
+8. **Dashboard & Audit Trail**:
+   - Review live vulnerability counts and the filtered audit log.
+   - Click "Export Report" to generate and download `security_report.txt`.
 
 ---
 
 ## Academic Disclaimer
 
-This project is an academic and educational demonstration. It is not an official compliance assessment, security certification, or production security tool.
+This project was developed for educational and demonstration purposes as part of the Web Application Security curriculum. It is not an official compliance certification or commercial banking platform.

@@ -29,25 +29,47 @@ function escapeHTML(str) {
   });
 }
 
-/** Simple API wrapper using fetch */
+let toastTimer = null;
+
+/** Simple API wrapper using fetch with network error safety and CSRF tokens */
 async function api(path, method = "GET", body = null) {
+  const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+  const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : "";
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
+  };
+  if (csrfToken) {
+    headers["X-CSRF-Token"] = csrfToken;
+  }
+
   const opts = {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers,
   };
   if (body) opts.body = JSON.stringify(body);
-  const res  = await fetch(path, opts);
-  const data = await res.json();
-  return data;
+  try {
+    const res = await fetch(path, opts);
+    const data = await res.json();
+    return data;
+  } catch (err) {
+    console.warn(`[AUTHLAB API] Network or JSON parse error on ${path}:`, err);
+    return { error: "Network request failed. Please check server connectivity." };
+  }
 }
 
 /** Show a short toast notification */
 function toast(msg, type = "info") {
   const el = document.getElementById("toast");
-  el.textContent    = msg;
-  el.className      = `toast ${type}`;
-  el.style.display  = "block";
-  setTimeout(() => { el.className = "toast hidden"; }, 3000);
+  if (!el) return;
+  if (toastTimer) clearTimeout(toastTimer);
+  el.textContent   = msg;
+  el.className     = `toast ${type}`;
+  el.style.display = "flex";
+  toastTimer = setTimeout(() => {
+    el.className = "toast hidden";
+    el.style.display = "none";
+  }, 3500);
 }
 
 /** Set loading state on a button */
@@ -69,24 +91,39 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 /* ══════════════════════════════════════════
    TAB NAVIGATION
 ══════════════════════════════════════════ */
+function switchTab(target) {
+  const btn = document.querySelector(`.tab-btn[data-tab="${target}"]`);
+  if (!btn) return;
+
+  // Update buttons
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+
+  // Update panels
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+  const targetPanel = document.getElementById(`tab-${target}`);
+  if (targetPanel) targetPanel.classList.add("active");
+
+  // Auto-refresh dashboard when its tab is opened
+  if (target === "dashboard") loadDashboard();
+  if (target === "education") {
+    if (typeof initializePCIQuiz === "function") {
+      initializePCIQuiz();
+    }
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    // Update buttons
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
+    switchTab(btn.dataset.tab);
+  });
+});
 
-    // Update panels
-    const target = btn.dataset.tab;
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    document.getElementById(`tab-${target}`).classList.add("active");
-
-    // Auto-refresh dashboard when its tab is opened
-    if (target === "dashboard") loadDashboard();
-    if (target === "education") {
-      if (typeof initializePCIQuiz === "function") {
-        initializePCIQuiz();
-      }
-    }
+document.querySelectorAll(".dash-nav-link").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const target = btn.dataset.goto;
+    if (target) switchTab(target);
   });
 });
 
@@ -297,8 +334,21 @@ document.getElementById("da-run-btn").addEventListener("click", async () => {
 
 /** Reset demo accounts */
 document.getElementById("reset-accounts-btn").addEventListener("click", async () => {
-  await api("/api/auth/reset", "POST");
-  toast("All demo accounts unlocked.", "success");
+  const btn = document.getElementById("reset-accounts-btn");
+  setLoading(btn, true);
+  try {
+    await api("/api/auth/reset", "POST");
+    toast("All demo accounts reset & unlocked.", "success");
+    // If dashboard was loaded, refresh it if user visits
+    const bfLog = document.getElementById("bf-log");
+    const daLog = document.getElementById("da-log");
+    if (bfLog) bfLog.innerHTML = '<div class="log-line info">Accounts reset to default state.</div>';
+    if (daLog) daLog.innerHTML = '<div class="log-line info">Accounts reset to default state.</div>';
+  } catch (err) {
+    toast("Failed to reset accounts. Please try again.", "error");
+  } finally {
+    setLoading(btn, false);
+  }
 });
 
 /** Render Chart.js bar chart for attack attempts */
@@ -501,25 +551,162 @@ async function loadDashboard() {
   const recList = document.getElementById("rec-list");
   recList.innerHTML = data.recommendations.map((r) => `<li>${escapeHTML(r)}</li>`).join("");
 
-  // Log table
-  const tbody = document.getElementById("log-body");
-  if (!data.recent_log || data.recent_log.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="4" class="empty-row">No events yet.</td></tr>';
-  } else {
-    tbody.innerHTML = data.recent_log.map((e) => `
-      <tr class="risk-${escapeHTML(e.risk)}">
-        <td class="col-time">${escapeHTML(e.timestamp)}</td>
-        <td class="col-event">${escapeHTML(e.event)}</td>
-        <td class="col-detail">${escapeHTML(e.detail)}</td>
-        <td class="col-risk">${escapeHTML(e.risk).toUpperCase()}</td>
-      </tr>`).join("");
+  // Populate security audit events
+  await loadSecurityEvents(currentAuditOffset);
+}
+
+/* ── Security Event Monitoring & Audit Trail ───────── */
+let currentAuditOffset = 0;
+const AUDIT_PAGE_SIZE = 20;
+
+async function loadSecurityEvents(offset = 0) {
+  currentAuditOffset = Math.max(0, offset);
+  const typeFilter = document.getElementById("log-filter-type") ? document.getElementById("log-filter-type").value : "ALL";
+  const sevFilter = document.getElementById("log-filter-severity") ? document.getElementById("log-filter-severity").value : "ALL";
+  const outcomeFilter = document.getElementById("log-filter-outcome") ? document.getElementById("log-filter-outcome").value : "ALL";
+  const searchFilter = document.getElementById("log-filter-search") ? document.getElementById("log-filter-search").value.trim() : "";
+
+  const params = new URLSearchParams({
+    type: typeFilter,
+    severity: sevFilter,
+    outcome: outcomeFilter,
+    search: searchFilter,
+    limit: AUDIT_PAGE_SIZE,
+    offset: currentAuditOffset
+  });
+
+  try {
+    const res = await fetch(`/api/security-events?${params.toString()}`);
+    if (!res.ok) {
+      const tbody = document.getElementById("log-body");
+      if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="empty-row" style="color:var(--red);">Failed to load security audit events. Please check connectivity or refresh.</td></tr>';
+      return;
+    }
+    const data = await res.json();
+    if (!data.success) {
+      const tbody = document.getElementById("log-body");
+      if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="empty-row" style="color:var(--red);">Could not parse security event records.</td></tr>';
+      return;
+    }
+
+
+    // Update summary metrics
+    if (data.summary) {
+      const elTotal = document.getElementById("audit-stat-total");
+      const elAuthFails = document.getElementById("audit-stat-auth-fails");
+      const elLockouts = document.getElementById("audit-stat-lockouts");
+      const elMfaFails = document.getElementById("audit-stat-mfa-fails");
+      const elHighSev = document.getElementById("audit-stat-high-sev");
+      const elStorage = document.getElementById("audit-stat-storage");
+
+      if (elTotal) elTotal.textContent = data.summary.total_events || 0;
+      if (elAuthFails) elAuthFails.textContent = data.summary.auth_failures || 0;
+      if (elLockouts) elLockouts.textContent = data.summary.account_lockouts || 0;
+      if (elMfaFails) elMfaFails.textContent = data.summary.mfa_failures || 0;
+      if (elHighSev) elHighSev.textContent = data.summary.high_severity_events || 0;
+      if (elStorage) {
+        elStorage.textContent = data.storage_backend === "sqlite" ? "SQLite (Persistent)" : "In-Memory (Fallback)";
+        elStorage.style.color = data.storage_backend === "sqlite" ? "var(--green)" : "var(--yellow)";
+      }
+    }
+
+    // Render table rows
+    const tbody = document.getElementById("log-body");
+    if (tbody) {
+      if (!data.events || data.events.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-row">No security events match the selected criteria.</td></tr>';
+      } else {
+        tbody.innerHTML = data.events.map((e) => {
+          const sev = escapeHTML(e.severity || e.risk || "LOW").toUpperCase();
+          const outcome = escapeHTML(e.outcome || "SUCCESS").toUpperCase();
+          const module = escapeHTML(e.module || "CORE").toUpperCase();
+          const id = escapeHTML(e.id || "");
+          const eventType = escapeHTML(e.event_type || e.event || "UNKNOWN");
+          const detail = escapeHTML(e.detail || "");
+          const time = escapeHTML(e.timestamp || "");
+
+          return `
+            <tr class="risk-${escapeHTML((e.risk || 'low').toLowerCase())}">
+              <td class="col-time">${time}</td>
+              <td class="col-module"><span class="badge-module">${module}</span> <small style="color:var(--text-muted); font-size:0.75rem;">${id}</small></td>
+              <td class="col-event"><strong>${eventType}</strong></td>
+              <td class="col-outcome"><span class="outcome-tag outcome-${outcome.toLowerCase()}">${outcome}</span></td>
+              <td class="col-risk"><span class="sev-badge sev-${sev.toLowerCase()}">${sev}</span></td>
+              <td class="col-detail">${detail}</td>
+            </tr>
+          `;
+        }).join("");
+      }
+    }
+
+    // Update pagination controls
+    const total = data.total || 0;
+    const start = total === 0 ? 0 : currentAuditOffset + 1;
+    const end = Math.min(currentAuditOffset + AUDIT_PAGE_SIZE, total);
+    const pageInfo = document.getElementById("log-pagination-info");
+    if (pageInfo) {
+      pageInfo.textContent = `Showing ${start}-${end} of ${total} events`;
+    }
+
+    const prevBtn = document.getElementById("log-prev-page");
+    const nextBtn = document.getElementById("log-next-page");
+    if (prevBtn) prevBtn.disabled = (currentAuditOffset === 0);
+    if (nextBtn) nextBtn.disabled = (currentAuditOffset + AUDIT_PAGE_SIZE >= total);
+
+  } catch (err) {
+    console.warn("Could not load security events:", err);
+    const tbody = document.getElementById("log-body");
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="empty-row" style="color:var(--red);">Network error while loading security audit trail.</td></tr>';
   }
+
+}
+
+// Event listeners for filters and pagination
+const filterTypeEl = document.getElementById("log-filter-type");
+const filterSevEl = document.getElementById("log-filter-severity");
+const filterOutcomeEl = document.getElementById("log-filter-outcome");
+const filterSearchEl = document.getElementById("log-filter-search");
+const filterResetBtn = document.getElementById("log-filter-reset");
+
+if (filterTypeEl) filterTypeEl.addEventListener("change", () => loadSecurityEvents(0));
+if (filterSevEl) filterSevEl.addEventListener("change", () => loadSecurityEvents(0));
+if (filterOutcomeEl) filterOutcomeEl.addEventListener("change", () => loadSecurityEvents(0));
+if (filterSearchEl) {
+  let searchTimeout;
+  filterSearchEl.addEventListener("input", () => {
+    clearTimeout(searchTimeout);
+    searchTimeout = setTimeout(() => loadSecurityEvents(0), 300);
+  });
+}
+if (filterResetBtn) {
+  filterResetBtn.addEventListener("click", () => {
+    if (filterTypeEl) filterTypeEl.value = "ALL";
+    if (filterSevEl) filterSevEl.value = "ALL";
+    if (filterOutcomeEl) filterOutcomeEl.value = "ALL";
+    if (filterSearchEl) filterSearchEl.value = "";
+    loadSecurityEvents(0);
+  });
+}
+
+const prevPageBtn = document.getElementById("log-prev-page");
+const nextPageBtn = document.getElementById("log-next-page");
+if (prevPageBtn) {
+  prevPageBtn.addEventListener("click", () => {
+    if (currentAuditOffset >= AUDIT_PAGE_SIZE) {
+      loadSecurityEvents(currentAuditOffset - AUDIT_PAGE_SIZE);
+    }
+  });
+}
+if (nextPageBtn) {
+  nextPageBtn.addEventListener("click", () => {
+    loadSecurityEvents(currentAuditOffset + AUDIT_PAGE_SIZE);
+  });
 }
 
 /** Refresh button */
 document.getElementById("refresh-dash-btn").addEventListener("click", async () => {
   await loadDashboard();
-  toast("Dashboard refreshed.", "success");
+  toast("Dashboard and audit trail refreshed.", "success");
 });
 
 
@@ -562,17 +749,17 @@ btnSubAws.addEventListener("click",        () => switchSubTab(btnSubAws,        
 async function loadFrameworkComparisonTable() {
   const data = await api("/api/compliance/framework-comparison");
   if (!data || !data.success) {
-    document.getElementById("framework-comparison-body").innerHTML = 
+    document.getElementById("framework-comparison-body").innerHTML =
       '<tr><td colspan="4" class="empty-row" style="color: var(--red)">Failed to load framework comparison data.</td></tr>';
     return;
   }
-  
+
   const tbody = document.getElementById("framework-comparison-body");
   tbody.innerHTML = data.policies.map(p => {
     const cellNist = formatComparisonCell(p.nist);
     const cellPci = formatComparisonCell(p.pci_dss);
     const cellCis = formatComparisonCell(p.cis);
-    
+
     return `
       <tr>
         <td style="font-weight: 500; color: var(--text-primary); font-size: 0.85rem; vertical-align: middle;">${escapeHTML(p.name)}</td>
@@ -587,7 +774,7 @@ async function loadFrameworkComparisonTable() {
 function formatComparisonCell(cellData) {
   if (!cellData) return `<span class="comp-badge fail">N/A</span>`;
   const badgeClass = getBadgeClassForStatus(cellData.status);
-  
+
   let valText = cellData.value;
   if (valText === "N/A" || valText === "Disabled" || valText === "Enabled" || valText === "Conditional") {
     // raw keyword
@@ -603,7 +790,7 @@ function formatComparisonCell(cellData) {
       valText += " attempts";
     }
   }
-  
+
   return `
     <div style="display: flex; flex-direction: column; gap: 0.25rem;">
       <div style="display: flex; align-items: center; gap: 0.5rem; justify-content: space-between;">
@@ -650,7 +837,7 @@ simAssessBtn.addEventListener("click", async () => {
 
   document.getElementById("sim-results-card").style.display = "block";
   const tbody = document.getElementById("sim-results-body");
-  
+
   const rowLabels = {
     min_length: "Minimum password length",
     history_count: "Password history (number)",
@@ -676,7 +863,7 @@ simAssessBtn.addEventListener("click", async () => {
       </tr>
     `;
   }).join("");
-  
+
   toast("Policy matrix comparison complete.", "success");
 });
 
@@ -732,10 +919,10 @@ adAssessBtn.addEventListener("click", async () => {
   const totalGaps = data.gaps_count;
   const highPriority = data.recommendations.filter(r => r.priority === "high" || r.message.includes("🔴")).length;
   const reversibleEnabled = body.reversible_encryption;
-  
+
   const alertEl = document.getElementById("ad-summary-alert");
   alertEl.style.display = "block";
-  
+
   let summaryHtml = `
     <div style="font-weight: 600; font-size: 1rem; margin-bottom: 0.5rem; color: var(--text-primary);">
       📊 Assessment Summary
@@ -923,7 +1110,7 @@ awsAssessBtn.addEventListener("click", async () => {
   const summaryAlert = document.getElementById("aws-summary-alert");
   const totalGaps = data.gaps_count;
   const passedCount = data.passed_count;
-  
+
   summaryAlert.innerHTML = `
     <div style="font-weight: 600; font-size: 1rem; margin-bottom: 0.5rem; color: var(--text-primary);">
       📊 Assessment Summary: AWS IAM Policy
@@ -939,7 +1126,7 @@ awsAssessBtn.addEventListener("click", async () => {
         Score / Alignment: <strong style="color: ${totalGaps > 0 ? "var(--orange)" : "var(--green)"};">${data.score}%</strong>
       </div>
     </div>
-    
+
     <div style="font-size: 0.82rem; border-top: 1px dashed var(--border); padding-top: 0.75rem; color: var(--text-secondary);">
       <strong>📋 Remediation Recommendations:</strong>
       <ul style="padding-left: 1.2rem; margin-top: 0.35rem; line-height: 1.5;">
@@ -1173,6 +1360,157 @@ function retakePCIQuiz() {
   document.getElementById("pci-quiz-results").style.display = "none";
   renderPCIQuizQuestions(pciQuizData);
   document.getElementById("pci-quiz-container").scrollIntoView({ behavior: "smooth" });
+}
+
+
+/* ══════════════════════════════════════════
+   MODULE 6 — WEB SECURITY ASSESSMENT
+══════════════════════════════════════════ */
+let websecAssessmentData = null;
+
+async function runWebSecurityAssessment() {
+  const runBtn = document.getElementById("run-websec-btn");
+  const heroBtn = document.getElementById("run-websec-hero-btn");
+  const lastRunEl = document.getElementById("websec-last-run");
+  const container = document.getElementById("websec-findings-container");
+
+  if (runBtn) setLoading(runBtn, true);
+  if (heroBtn) setLoading(heroBtn, true);
+  if (lastRunEl) lastRunEl.textContent = "Status: Running safe security audit…";
+
+  try {
+    const data = await api("/api/security-assessment", "GET");
+    if (data.error) {
+      toast(data.error, "error");
+      if (lastRunEl) lastRunEl.textContent = "Status: Audit failed. Check server connectivity.";
+      return;
+    }
+
+    websecAssessmentData = data;
+    renderWebSecuritySummary(data);
+    renderWebSecurityFindings(data.findings);
+    toast(`Assessment complete: ${data.summary.pass}/${data.summary.total} checks passed (${data.summary.score}%)`, "success");
+    if (lastRunEl) lastRunEl.textContent = `Status: Audited ${escapeHTML(data.timestamp)} (${data.environment})`;
+  } catch (err) {
+    console.error("Web security assessment error:", err);
+    toast("Failed to run security assessment.", "error");
+    if (lastRunEl) lastRunEl.textContent = "Status: Error executing assessment.";
+  } finally {
+    if (runBtn) setLoading(runBtn, false);
+    if (heroBtn) setLoading(heroBtn, false);
+  }
+}
+
+function renderWebSecuritySummary(data) {
+  const s = data.summary;
+  const scoreEl = document.getElementById("websec-score");
+  const passEl = document.getElementById("websec-pass");
+  const warnEl = document.getElementById("websec-warn");
+  const failEl = document.getElementById("websec-fail");
+
+  if (scoreEl) {
+    scoreEl.textContent = `${s.score}%`;
+    scoreEl.style.color = s.score >= 85 ? "var(--green)" : s.score >= 60 ? "var(--orange)" : "var(--red)";
+  }
+  if (passEl) passEl.textContent = s.pass;
+  if (warnEl) warnEl.textContent = s.warning + s.not_verified;
+  if (failEl) failEl.textContent = s.fail;
+}
+
+function renderWebSecurityFindings(findings) {
+  const container = document.getElementById("websec-findings-container");
+  if (!container) return;
+
+  const catFilter = document.getElementById("websec-filter-category") ? document.getElementById("websec-filter-category").value : "ALL";
+  const statFilter = document.getElementById("websec-filter-status") ? document.getElementById("websec-filter-status").value : "ALL";
+
+  const filtered = findings.filter((f) => {
+    const matchCat = catFilter === "ALL" || f.category === catFilter;
+    const matchStat = statFilter === "ALL" || f.status === statFilter;
+    return matchCat && matchStat;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="card" style="text-align:center; padding:2rem; color:var(--text-muted); font-style:italic;">
+        No checks match the selected category and status filters.
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map((f) => {
+    const statusClass = f.status.toLowerCase();
+    const statusLabel = f.status.replace("_", " ");
+    const statusIcon = f.status === "PASS" ? "✓" : f.status === "FAIL" ? "✗" : "⚠";
+    const sevClass = f.severity.toLowerCase();
+
+    return `
+      <div class="websec-card" data-category="${escapeHTML(f.category)}" data-status="${escapeHTML(f.status)}">
+        <div class="websec-card-header">
+          <div class="websec-card-title">
+            <span>${escapeHTML(f.id)}</span>
+            <span>•</span>
+            <span>${escapeHTML(f.title)}</span>
+          </div>
+          <div class="websec-meta-row">
+            <span class="websec-badge ${statusClass}">
+              <span>${statusIcon}</span> ${escapeHTML(statusLabel)}
+            </span>
+            <span class="websec-severity ${sevClass}">
+              ${escapeHTML(f.severity)}
+            </span>
+            <span style="font-size:0.75rem; color:var(--text-muted); font-family:var(--font-code);">
+              [${escapeHTML(f.verification_method)}]
+            </span>
+          </div>
+        </div>
+
+        <p class="websec-desc">${escapeHTML(f.description)}</p>
+
+        <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); font-weight:600; margin-bottom:0.25rem;">
+          Observed Configuration / Evidence:
+        </div>
+        <div class="websec-evidence-box">${escapeHTML(f.evidence)}</div>
+
+        <details class="websec-remediation" style="cursor:pointer;">
+          <summary style="font-weight:600; color:var(--text-primary); list-style:none; display:flex; align-items:center; gap:0.4rem;">
+            <span>▶</span> Recommended Remediation & Guidance
+          </summary>
+          <div style="margin-top:0.5rem; padding-top:0.4rem; border-top:1px solid rgba(255,255,255,0.06);">
+            ${escapeHTML(f.recommendation)}
+          </div>
+        </details>
+      </div>`;
+  }).join("");
+}
+
+// Event listeners for Web Security Assessment
+const runWebsecBtn = document.getElementById("run-websec-btn");
+if (runWebsecBtn) {
+  runWebsecBtn.addEventListener("click", runWebSecurityAssessment);
+}
+
+const runWebsecHeroBtn = document.getElementById("run-websec-hero-btn");
+if (runWebsecHeroBtn) {
+  runWebsecHeroBtn.addEventListener("click", runWebSecurityAssessment);
+}
+
+const filterCatEl = document.getElementById("websec-filter-category");
+if (filterCatEl) {
+  filterCatEl.addEventListener("change", () => {
+    if (websecAssessmentData && websecAssessmentData.findings) {
+      renderWebSecurityFindings(websecAssessmentData.findings);
+    }
+  });
+}
+
+const filterStatEl = document.getElementById("websec-filter-status");
+if (filterStatEl) {
+  filterStatEl.addEventListener("change", () => {
+    if (websecAssessmentData && websecAssessmentData.findings) {
+      renderWebSecurityFindings(websecAssessmentData.findings);
+    }
+  });
 }
 
 
